@@ -53,6 +53,7 @@ async-io = "2.6.0"
 async-compat = "0.2.5" # increase this version to get more recent tokio releases
 # for properly shutting down the GUI when SIGTERM is sent directly
 ctrlc = { version = "3.5.2", features = ["termination"] }
+jiff = { version = "1.1.1", features = ["serde"] }
 time = { version = "0.3.49", features = ["formatting", "local-offset", "macros", "parsing"] }
 
 # for parsing csv files contained in crates-db-download
@@ -69,3 +70,4 @@ criner-waste-report = { version = "^0.1.6", path = "../criner-waste-report" }
 
 [dev-dependencies]
 common_macros = "0.1.1"
+rstest = { version = "0.29.1", default-features = false }

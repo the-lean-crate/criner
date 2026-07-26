@@ -77,6 +77,8 @@ impl From<csv_model::Version> for db_dump::CrateVersion {
             semver,
             published_by: None,
             is_yanked,
+            downloads_last_30_days: None,
+            downloads_last_90_days: None,
         }
     }
 }
@@ -198,6 +200,7 @@ pub fn into_actors_by_id(
 pub fn into_versions_by_crate_id(
     mut versions: Vec<csv_model::Version>,
     actors: &BTreeMap<(db_dump::Id, db_dump::ActorKind), db_dump::Actor>,
+    downloads_by_version_id: &super::downloads::ByVersionId,
     mut progress: prodash::tree::Item,
 ) -> BTreeMap<db_dump::Id, Vec<db_dump::CrateVersion>> {
     progress.init(Some(versions.len()), Some("versions converted".into()));
@@ -213,6 +216,10 @@ pub fn into_versions_by_crate_id(
         let mut version: db_dump::CrateVersion = version.into();
         version.published_by =
             published_by.and_then(|user_id| actors.get(&(user_id, db_dump::ActorKind::User)).cloned());
+        // the csv only has rows for days with downloads, so no row means none, not unknown
+        let downloads = downloads_by_version_id.get(&version_id).copied().unwrap_or_default();
+        version.downloads_last_30_days = Some(downloads.last_30_days);
+        version.downloads_last_90_days = Some(downloads.last_90_days);
         version_by_id.insert(version_id, (crate_id, version));
     }
     progress.done(format!(

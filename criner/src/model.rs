@@ -388,6 +388,10 @@ pub mod db_dump {
         pub published_by: Option<Actor>,
         /// If true, the version was yanked
         pub is_yanked: bool,
+        #[serde(default)]
+        pub downloads_last_30_days: Option<u32>,
+        #[serde(default)]
+        pub downloads_last_90_days: Option<u32>,
     }
 
     #[derive(Clone, Serialize, Deserialize, Ord, PartialOrd, Eq, PartialEq, Debug)]
@@ -427,5 +431,46 @@ pub mod db_dump {
         pub categories: Vec<Category>,
         pub created_by: Option<Actor>,
         pub owners: Vec<Actor>,
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::CrateVersion;
+        use serde_derive::Serialize;
+        use std::time::SystemTime;
+
+        #[derive(Serialize)]
+        struct OldCrateVersion {
+            crate_size: Option<u32>,
+            created_at: SystemTime,
+            updated_at: SystemTime,
+            downloads: u32,
+            features: Vec<()>,
+            license: String,
+            semver: String,
+            published_by: Option<()>,
+            is_yanked: bool,
+        }
+
+        // rows stored before the download fields existed stay in the db until the next dump ingest
+        #[test]
+        fn old_shaped_blobs_decode_with_new_fields_as_none() {
+            let old = OldCrateVersion {
+                crate_size: Some(123),
+                created_at: SystemTime::UNIX_EPOCH,
+                updated_at: SystemTime::UNIX_EPOCH,
+                downloads: 42,
+                features: Vec::new(),
+                license: "MIT".into(),
+                semver: "1.0.0".into(),
+                published_by: None,
+                is_yanked: false,
+            };
+            let bytes = rmp_serde::to_vec(&old).unwrap();
+            let decoded: CrateVersion = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(decoded.downloads, 42);
+            assert_eq!(decoded.downloads_last_30_days, None);
+            assert_eq!(decoded.downloads_last_90_days, None);
+        }
     }
 }

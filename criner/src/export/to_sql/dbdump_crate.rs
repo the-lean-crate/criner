@@ -165,6 +165,8 @@ fn do_it(input_statement: &mut rusqlite::Statement, transaction: &rusqlite::Tran
                 semver,
                 published_by,
                 is_yanked,
+                downloads_last_30_days: _,
+                downloads_last_90_days: _,
             } = version;
             insert_crate_version.execute(params![
                 count as i32,
