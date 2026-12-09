@@ -1,9 +1,6 @@
 #![allow(clippy::unneeded_field_pattern)]
 #![deny(unsafe_code)]
 
-#[macro_use]
-extern crate quick_error;
-
 #[cfg(feature = "migration")]
 pub mod migration;
 

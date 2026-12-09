@@ -17,98 +17,56 @@ impl fmt::Display for FormatDeadline {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-quick_error! {
-    #[derive(Debug)]
-    pub enum Error {
-        Bug(d: &'static str) {
-            display("{}", d)
-        }
-        Message(d: String) {
-            display("{}", d)
-        }
-        InvalidHeader(d: &'static str) {
-            display("{}", d)
-        }
-        HttpStatus(status: http::StatusCode) {
-            display("{}", status)
-        }
-        DeadlineExceeded(d: FormatDeadline) {
-            display("Stopped computation as deadline was reached {}.", d)
-        }
-        Interrupted {
-            display("Interrupt or termination signal received")
-        }
-        Timeout(d: std::time::Duration, msg: String) {
-            display("{} - timeout after {:?}.", msg, d)
-        }
-        RmpSerdeEncode(err: rmp_serde::encode::Error) {
-            from()
-            source(err)
-        }
-        Git2(err: git2::Error) {
-            from()
-            source(err)
-        }
-        IndexDiffInit(err: crates_index_diff::index::init::Error) {
-            from()
-            source(err)
-        }
-        IndexDiffChanges(err: crates_index_diff::index::diff::Error) {
-            from()
-            source(err)
-        }
-        Io(err: std::io::Error) {
-            from()
-            source(err)
-        }
-        FromUtf8(err: std::string::FromUtf8Error) {
-            from()
-            source(err)
-        }
-        Reqwest(err: reqwest::Error) {
-            from()
-            source(err)
-        }
-        ParseInt(err: std::num::ParseIntError) {
-            from()
-            source(err)
-        }
-        Rusqlite(err: rusqlite::Error) {
-            from()
-            source(err)
-        }
-        GlobSet(err: globset::Error) {
-            from()
-            source(err)
-        }
-        Horrorshow(err: horrorshow::Error) {
-            from()
-            source(err)
-        }
-        SystemTime(err: std::time::SystemTimeError) {
-            from()
-            source(err)
-        }
-        StripPrefixError(err: std::path::StripPrefixError) {
-            from()
-            source(err)
-        }
-        Csv(err: csv::Error) {
-            from()
-            source(err)
-        }
-        GlobPattern(err: glob::PatternError) {
-            from()
-            source(err)
-        }
-        Glob(err: glob::GlobError) {
-            from()
-            source(err)
-        }
-        ChannelSendMessage(msg: &'static str) {
-            display("{}: Sending into a closed channel", msg)
-        }
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Bug(&'static str),
+    #[error("{0}")]
+    Message(String),
+    #[error("{0}")]
+    InvalidHeader(&'static str),
+    #[error("{0}")]
+    HttpStatus(http::StatusCode),
+    #[error("Stopped computation as deadline was reached {0}.")]
+    DeadlineExceeded(FormatDeadline),
+    #[error("Interrupt or termination signal received")]
+    Interrupted,
+    #[error("{1} - timeout after {0:?}.")]
+    Timeout(std::time::Duration, String),
+    #[error(transparent)]
+    RmpSerdeEncode(#[from] rmp_serde::encode::Error),
+    #[error(transparent)]
+    Git2(#[from] git2::Error),
+    #[error(transparent)]
+    IndexDiffInit(#[from] crates_index_diff::index::init::Error),
+    #[error(transparent)]
+    IndexDiffChanges(#[from] crates_index_diff::index::diff::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    FromUtf8(#[from] std::string::FromUtf8Error),
+    #[error(transparent)]
+    Reqwest(#[from] reqwest::Error),
+    #[error(transparent)]
+    ParseInt(#[from] std::num::ParseIntError),
+    #[error(transparent)]
+    Rusqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    GlobSet(#[from] globset::Error),
+    #[error(transparent)]
+    Horrorshow(#[from] horrorshow::Error),
+    #[error(transparent)]
+    SystemTime(#[from] std::time::SystemTimeError),
+    #[error(transparent)]
+    StripPrefixError(#[from] std::path::StripPrefixError),
+    #[error(transparent)]
+    Csv(#[from] csv::Error),
+    #[error(transparent)]
+    GlobPattern(#[from] glob::PatternError),
+    #[error(transparent)]
+    Glob(#[from] glob::GlobError),
+    #[error("{0}: Sending into a closed channel")]
+    ChannelSendMessage(&'static str),
 }
 
 impl Error {

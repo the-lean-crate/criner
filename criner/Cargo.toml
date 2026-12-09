@@ -21,7 +21,7 @@ doctest = false
 ignored = ["gix-for-configuration"]
 
 [dependencies]
-quick-error = "2.0.1"
+thiserror = "2.0.20"
 futures-util = { version = "0.3.32", default-features = false, features = ["io", "sink"]}
 crates-index-diff = "30.0.0"
 gix-for-configuration = { package = "gix", version = "0.84.0", features = ["parallel"] }
