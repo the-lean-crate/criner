@@ -34,7 +34,7 @@ fn store(db: Db, crates: Vec<db_dump::Crate>, mut progress: prodash::tree::Item)
 
 fn extract_and_ingest(db: Db, mut progress: prodash::tree::Item, db_file_path: PathBuf) -> Result<()> {
     progress.init(None, Some("csv files".into()));
-    let mut archive = tar::Archive::new(libflate::gzip::Decoder::new(BufReader::new(File::open(db_file_path)?))?);
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(File::open(db_file_path)?)));
     let whitelist_names = [
         "crates",
         "crate_owners",

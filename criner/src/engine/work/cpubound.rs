@@ -107,9 +107,9 @@ fn extract_crate(
     standard_bin_path: &globset::GlobMatcher,
 ) -> Result<()> {
     use persistence::TableAccess;
-    let mut archive = tar::Archive::new(libflate::gzip::Decoder::new(BufReader::new(File::open(
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(File::open(
         downloaded_crate,
-    )?))?);
+    )?)));
 
     let mut buf = Vec::new();
     let mut interesting_paths = vec!["Cargo.toml".to_string(), "Cargo.lock".into()];
@@ -127,11 +127,11 @@ fn extract_crate(
         }
     }
 
-    let mut archive = tar::Archive::new(libflate::gzip::Decoder::new(BufReader::new({
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new({
         let mut file = archive.into_inner().into_inner();
         file.seek(std::io::SeekFrom::Start(0))?;
         file
-    }))?);
+    })));
 
     let mut meta_data = Vec::new();
     let mut meta_count = 0;
