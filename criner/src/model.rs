@@ -311,6 +311,7 @@ impl TryFrom<crates_index_diff::Change> for CrateVersion {
             checksum,
             features,
             dependencies,
+            publish_time: _,
         } = v;
         Ok(CrateVersion {
             name: name.to_string(),

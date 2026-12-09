@@ -23,8 +23,8 @@ ignored = ["gix-for-configuration"]
 [dependencies]
 thiserror = "2.0.20"
 futures-util = { version = "0.3.32", default-features = false, features = ["io", "sink"]}
-crates-index-diff = "30.0.0"
-gix-for-configuration = { package = "gix", version = "0.84.0", features = ["parallel"] }
+crates-index-diff = "34.0.0"
+gix-for-configuration = { package = "gix", version = "0.91.0", features = ["parallel"] }
 git2 = { version = "0.21.0", default-features = false, features = ["https"] }
 prodash = { version = "31.0.0", default-features = false, features = ["render-tui", "render-tui-crossterm", "local-time", "progress-tree", "progress-tree-log"] }
 hex = "0.4.3"
@@ -40,8 +40,8 @@ tar = "0.4.46"
 flate2 = "1.1.11"
 bytesize = "2.4.0"
 rmpv = "1.3.1"
-rusqlite = { version = "0.40.1", features = ["bundled", "unlock_notify"] }
-parking_lot = "0.12.5"
+rusqlite = { version = "0.43.0", features = ["bundled", "unlock_notify"] }
+parking_lot = "0.13.0"
 async-trait = "0.1.89"
 semver = "1.0.28"
 futures-lite = "2.6.1"
