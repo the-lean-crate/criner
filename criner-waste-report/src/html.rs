@@ -1,7 +1,7 @@
 use super::{AggregateFileInfo, Dict, Fix, Report, VersionInfo};
 use bytesize::ByteSize;
-use dia_semver::Semver;
 use horrorshow::{Render, RenderBox, RenderOnce, TemplateBuffer, box_html, helper::doctype, html};
+use semver::Version;
 use std::time::SystemTime;
 
 pub fn fix_to_wasted_files_aggregate(fix: Option<Fix>) -> Option<AggregateFileInfo> {
@@ -23,11 +23,10 @@ pub fn fix_to_wasted_files_aggregate(fix: Option<Fix>) -> Option<AggregateFileIn
 
 pub const NO_EXT_MARKER: &str = "<NO_EXT>";
 
-fn parse_semver(version: &str) -> Semver {
-    use std::str::FromStr;
-    Semver::from_str(version)
+fn parse_semver(version: &str) -> Version {
+    Version::parse(version)
         .or_else(|_| {
-            Semver::from_str(
+            Version::parse(
                 &version[..version
                     .find('-')
                     .or_else(|| version.find('+'))

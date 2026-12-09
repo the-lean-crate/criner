@@ -1,21 +1,20 @@
 use crate::error::{Error, FormatDeadline, Result};
 use async_io::Timer;
-use dia_semver::Semver;
 use futures_util::{
     FutureExt,
     future::{self, Either},
 };
+use semver::Version;
 use std::{
     convert::TryInto,
     future::Future,
     time::{Duration, SystemTime},
 };
 
-pub fn parse_semver(version: &str) -> Semver {
-    use std::str::FromStr;
-    Semver::from_str(version)
+pub fn parse_semver(version: &str) -> Version {
+    Version::parse(version)
         .or_else(|_| {
-            Semver::from_str(
+            Version::parse(
                 &version[..version
                     .find('-')
                     .or_else(|| version.find('+'))
@@ -196,5 +195,16 @@ where
     match selector.await {
         Either::Left((_, _f_as_future)) => Err(Error::DeadlineExceeded(FormatDeadline(deadline))),
         Either::Right((res, _delay)) => Ok(res),
+    }
+}
+
+#[cfg(test)]
+mod semver_tests {
+    use super::parse_semver;
+
+    #[test]
+    fn versions_semver_rejects_fall_back_to_the_stripped_prefix() {
+        assert_eq!(parse_semver("0.3.0-01"), parse_semver("0.3.0"));
+        assert_eq!(parse_semver("1.2.3+build!"), parse_semver("1.2.3"));
     }
 }

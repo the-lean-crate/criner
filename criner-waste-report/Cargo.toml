@@ -14,7 +14,7 @@ doctest = false
 
 [features]
 default = ["html"]
-html = ["horrorshow", "bytesize", "dia-semver", "humantime"]
+html = ["horrorshow", "bytesize", "semver", "humantime"]
 
 # needed by serde_derive's generated impls, never referenced directly
 [package.metadata.cargo-shear]
@@ -31,7 +31,7 @@ regex = "1.12.4"
 # for html
 horrorshow = { version = "0.8.9", optional = true }
 bytesize = { version = "2.4.0", optional = true }
-dia-semver = { version = "11.0.1", optional = true }
+semver = { version = "1.0.28", optional = true }
 humantime = { version = "2.3.0", optional = true }
 
 [dev-dependencies]

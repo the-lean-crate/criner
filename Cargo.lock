@@ -588,7 +588,6 @@ dependencies = [
  "criner-waste-report",
  "csv",
  "ctrlc",
- "dia-semver",
  "futures-lite",
  "futures-util",
  "git2",
@@ -611,6 +610,7 @@ dependencies = [
  "rmp-serde",
  "rmpv",
  "rusqlite",
+ "semver",
  "serde",
  "serde_derive",
  "serde_json",
@@ -634,13 +634,13 @@ name = "criner-waste-report"
 version = "0.1.6"
 dependencies = [
  "bytesize",
- "dia-semver",
  "globset",
  "horrorshow",
  "humantime",
  "ignore",
  "regex",
  "rmp-serde",
+ "semver",
  "serde",
  "serde_derive",
  "toml",
@@ -926,12 +926,6 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "dia-semver"
-version = "11.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ffff4a2472402eac6e13cb8ad10b4b4907fa31708ec9eaaa7d8522f9105244c9"
 
 [[package]]
 name = "digest"
