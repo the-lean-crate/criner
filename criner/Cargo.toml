@@ -37,7 +37,7 @@ reqwest = { version = "0.13.4", features = ["gzip"] }
 http = { version = "1.4.2", default-features = false }
 jwalk = { version = "0.8.1", optional = true }
 tar = "0.4.46"
-libflate = "2.3.0"
+flate2 = "1.1.11"
 bytesize = "2.4.0"
 rmpv = "1.3.1"
 rusqlite = { version = "0.40.1", features = ["bundled", "unlock_notify"] }

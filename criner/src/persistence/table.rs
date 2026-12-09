@@ -217,14 +217,14 @@ pub trait TableAccess {
 
 fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    std::io::Read::read_to_end(&mut libflate::gzip::Decoder::new(data)?, &mut out)?;
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(data), &mut out)?;
     Ok(out)
 }
 
 fn gzip(data: &[u8]) -> Result<Vec<u8>> {
-    let mut encoder = libflate::gzip::Encoder::new(Vec::new())?;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     std::io::Write::write_all(&mut encoder, data)?;
-    Ok(encoder.finish().into_result()?)
+    Ok(encoder.finish()?)
 }
 
 fn retry_on_db_busy<T>(mut progress: Option<&mut prodash::tree::Item>, mut f: impl FnMut() -> Result<T>) -> Result<T> {
@@ -435,5 +435,20 @@ impl TableAccess for CrateVersionTable {
     }
     fn into_connection(self) -> ThreadSafeConnection {
         self.inner
+    }
+}
+
+#[cfg(test)]
+mod gzip_tests {
+    use super::decompress;
+
+    #[test]
+    fn decodes_blobs_written_by_other_gzip_implementations() {
+        // `printf hello | gzip -n`
+        let gzipped = [
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x86,
+            0xa6, 0x10, 0x36, 0x05, 0x00, 0x00, 0x00,
+        ];
+        assert_eq!(decompress(&gzipped).unwrap(), b"hello");
     }
 }
