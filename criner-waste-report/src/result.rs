@@ -1,4 +1,6 @@
 use super::{CargoConfig, Fix, Patterns, PotentialWaste, Report, TarHeader, WastedFile};
+use crate::glob::{self, make_glob};
+pub use crate::glob::{globset_from_globs_and_patterns, globset_from_patterns};
 use std::sync::LazyLock;
 use std::{collections::BTreeSet, path::Path, path::PathBuf};
 
@@ -155,28 +157,6 @@ fn standard_include_patterns() -> &'static [&'static str] {
     ]
 }
 
-pub fn globset_from_patterns(patterns: impl IntoIterator<Item = impl AsRef<str>>) -> globset::GlobSet {
-    let mut builder = globset::GlobSetBuilder::new();
-    for pattern in patterns.into_iter() {
-        builder.add(make_glob(pattern.as_ref()));
-    }
-    builder.build().expect("multiple globs to always fit into a globset")
-}
-
-pub fn globset_from_globs_and_patterns(
-    globs: &[globset::Glob],
-    patterns: impl IntoIterator<Item = impl AsRef<str>>,
-) -> globset::GlobSet {
-    let mut builder = globset::GlobSetBuilder::new();
-    for glob in globs.iter() {
-        builder.add(glob.clone());
-    }
-    for pattern in patterns.into_iter() {
-        builder.add(make_glob(pattern.as_ref()));
-    }
-    builder.build().expect("multiple globs to always fit into a globset")
-}
-
 fn split_by_matching_directories(
     entries: Vec<TarHeader>,
     directories: &[TarHeader],
@@ -254,15 +234,6 @@ fn find_include_patterns_that_incorporate_exclude_patterns(
 
     remove_implicit_includes(&mut all_include_patterns, &mut removed_include_patterns);
     (all_include_patterns, added_include_patterns, removed_include_patterns)
-}
-
-pub(crate) fn make_glob(pattern: &str) -> globset::Glob {
-    globset::GlobBuilder::new(pattern)
-        .literal_separator(false)
-        .case_insensitive(false)
-        .backslash_escape(true) // most paths in crates.io are forward slashes, there are only 214 or so with backslashes
-        .build()
-        .expect("valid include patterns")
 }
 
 fn simplify_includes<'a>(
@@ -475,10 +446,7 @@ fn find_paths_mentioned_in_build_script(build: Option<(TarHeader, Option<&[u8]>)
                 dirs.extend(v.into_iter().map(|p| format!("{}/*", p)));
                 dirs
             };
-            possible_patterns
-                .into_iter()
-                .filter_map(|p| globset::Glob::new(&p).ok().map(|_| p))
-                .collect()
+            possible_patterns.into_iter().filter(|p| glob::is_valid(p)).collect()
         })
         .unwrap_or_default()
 }
