@@ -57,9 +57,10 @@ pub enum UserKind {
 #[derive(Deserialize)]
 pub struct User {
     pub id: Id,
-    #[serde(rename = "gh_id")]
+    // crates.io removed `gh_id` and renamed `gh_login` to `username` in users.csv
+    #[serde(rename = "gh_id", default)]
     pub github_id: GitHubId,
-    #[serde(rename = "gh_login")]
+    #[serde(rename = "gh_login", alias = "username")]
     pub github_login: String,
     pub name: Option<String>,
 }
@@ -180,6 +181,15 @@ mod tests {
         let csv = format!("t\n{}\n", value);
         let mut rd = csv::ReaderBuilder::new().has_headers(true).from_reader(csv.as_bytes());
         rd.deserialize::<Row>().next().unwrap().unwrap().t
+    }
+
+    #[test]
+    fn user_without_gh_columns_uses_username() {
+        let csv = "created_at,id,name,username\n2019-03-11 21:46:06+00,146691,,gqinghua\n";
+        let mut rd = csv::ReaderBuilder::new().has_headers(true).from_reader(csv.as_bytes());
+        let user: User = rd.deserialize().next().unwrap().unwrap();
+        assert_eq!(user.github_login, "gqinghua");
+        assert_eq!(user.github_id, 0);
     }
 
     #[test]
