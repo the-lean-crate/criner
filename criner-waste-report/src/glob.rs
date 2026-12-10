@@ -78,6 +78,39 @@ mod tests {
         assert!(!glob.is_match("src/a/b.txt"));
     }
 
+    struct Capture(std::sync::Mutex<Vec<String>>);
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("{}: {}", record.level(), record.args()));
+        }
+        fn flush(&self) {}
+    }
+
+    #[test]
+    fn an_invalid_pattern_is_warned_about() {
+        static CAPTURE: Capture = Capture(std::sync::Mutex::new(Vec::new()));
+        log::set_logger(&CAPTURE).expect("only this test installs a logger");
+        log::set_max_level(log::LevelFilter::Warn);
+
+        assert!(make_glob("fonts/SourceSerif4[opsz-wght].ttf").is_none());
+
+        // other tests warn too, so look for ours instead of counting
+        let logged = CAPTURE.0.lock().unwrap();
+        assert!(
+            logged
+                .iter()
+                .any(|l| l.starts_with("WARN: ignoring invalid glob pattern")
+                    && l.contains("SourceSerif4[opsz-wght].ttf")),
+            "{logged:?}"
+        );
+    }
+
     #[test]
     fn an_invalid_pattern_is_ignored_not_fatal() {
         // `z-w` is a reversed range
