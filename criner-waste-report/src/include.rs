@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn an_include_that_is_not_a_valid_glob_still_includes_that_exact_file() {
-        // taken from a real published crate; `z-w` is a reversed range
+        // from gpui-ce-fonts; `z-w` is a reversed range
         let resolved = resolve(
             vec!["fonts/SourceSerif4[opsz-wght].ttf".into()],
             vec![

@@ -198,7 +198,7 @@ fn remove_implicit_includes(include_patterns: &mut Patterns, mut removed_include
 /// HELP WANTED: This could be done by finding the common ancestors and resolve to patterns that match their children most specifically
 /// See https://github.com/the-lean-crate/criner/issues/2
 fn turn_file_paths_into_patterns(file_paths: Patterns, _pattern_to_not_match: &str) -> Patterns {
-    // paths can contain glob metacharacters, e.g. the variable font `Font[opsz-wght].ttf`
+    // paths can contain glob metacharacters
     file_paths.iter().map(|path| glob::escape(path)).collect()
 }
 
@@ -693,7 +693,7 @@ mod path_to_pattern_tests {
         }
     }
 
-    // taken from a real crate (gpui-ce-fonts): a variable font whose file name contains brackets
+    // from gpui-ce-fonts
     const FONT: &str = "fonts/source-serif-4/SourceSerif4[opsz-wght].ttf";
 
     #[test]

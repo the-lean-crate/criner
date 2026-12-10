@@ -1,9 +1,5 @@
-//! All glob handling for include/exclude patterns lives here.
-//!
-//! Where we turn a file path into a pattern we must `escape` it first: real paths contain glob
-//! metacharacters (the variable font `Font[opsz-wght].ttf`, where `z-w` reads as a reversed range).
-//! Patterns that come from a manifest can still be invalid, which current cargo rejects outright;
-//! those are matched as literal paths so that analysing one odd crate never aborts a whole run.
+//! All glob handling lives here. Escape file paths before using them as patterns:
+//! `Font[opsz-wght].ttf` is a reversed range otherwise.
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
@@ -15,13 +11,11 @@ pub(crate) fn make_glob(pattern: &str) -> globset::Glob {
             .backslash_escape(true) // most paths in crates.io are forward slashes, there are only 214 or so with backslashes
             .build()
     };
-    // An invalid pattern (e.g. an old manifest cargo would reject today) matches as a literal path
-    // rather than panicking.
+    // invalid patterns match literally instead of panicking
     build(pattern).unwrap_or_else(|_| build(&escape(pattern)).expect("an escaped pattern is always a valid glob"))
 }
 
-/// Backslash-escapes every glob metacharacter so `pattern` matches only itself, keeping a leading
-/// `!` (negation) as is. The result is valid for both globset and gitignore syntax.
+/// Escapes glob metacharacters so `pattern` matches only itself, keeping a leading `!`.
 pub(crate) fn escape(pattern: &str) -> String {
     let (negation, rest) = match pattern.strip_prefix('!') {
         Some(rest) => ("!", rest),
@@ -59,13 +53,12 @@ pub fn globset_from_globs_and_patterns(
     builder.build().expect("multiple globs to always fit into a globset")
 }
 
-/// Whether `pattern` parses as a glob as is, without the literal-path fallback.
+/// Whether `pattern` parses as a glob, without the literal fallback.
 pub(crate) fn is_valid(pattern: &str) -> bool {
     globset::Glob::new(pattern).is_ok()
 }
 
-/// Matcher for a crate's `include` list with gitignore semantics (last match wins, `!` negates),
-/// the same way cargo decides what to package.
+/// Gitignore-semantics matcher for an `include` list, like cargo's.
 pub(crate) fn include_matcher(patterns: &[String]) -> Gitignore {
     let mut builder = GitignoreBuilder::new("");
     for pattern in patterns {
@@ -89,7 +82,7 @@ mod tests {
 
     #[test]
     fn an_invalid_range_falls_back_to_matching_the_literal_path() {
-        // `z-w` is a reversed range, taken from a real published crate's include list
+        // from gpui-ce-fonts; `z-w` is a reversed range
         let glob = make_glob("fonts/SourceSerif4[opsz-wght].ttf").compile_matcher();
         assert!(glob.is_match("fonts/SourceSerif4[opsz-wght].ttf"));
         assert!(!glob.is_match("fonts/SourceSerif4o.ttf"));
