@@ -7,18 +7,13 @@ pub(crate) use globset::escape;
 
 /// `None` (with a warning) for a pattern that isn't a valid glob.
 pub(crate) fn make_glob(pattern: &str) -> Option<globset::Glob> {
-    let glob = globset::GlobBuilder::new(pattern)
+    globset::GlobBuilder::new(pattern)
         .literal_separator(false)
         .case_insensitive(false)
         .backslash_escape(true) // most paths in crates.io are forward slashes, there are only 214 or so with backslashes
-        .build();
-    match glob {
-        Ok(glob) => Some(glob),
-        Err(err) => {
-            log::warn!("ignoring invalid glob pattern {pattern:?}: {err}");
-            None
-        }
-    }
+        .build()
+        .inspect_err(|err| log::warn!("ignoring invalid glob pattern {pattern:?}: {err}"))
+        .ok()
 }
 
 pub(crate) fn matcher(pattern: &str) -> Option<globset::GlobMatcher> {
@@ -31,13 +26,7 @@ pub(crate) fn standard(pattern: &str) -> globset::Glob {
 }
 
 pub fn globset_from_patterns(patterns: impl IntoIterator<Item = impl AsRef<str>>) -> globset::GlobSet {
-    let mut builder = globset::GlobSetBuilder::new();
-    for pattern in patterns.into_iter() {
-        if let Some(glob) = make_glob(pattern.as_ref()) {
-            builder.add(glob);
-        }
-    }
-    builder.build().expect("multiple globs to always fit into a globset")
+    globset_from_globs_and_patterns(&[], patterns)
 }
 
 pub fn globset_from_globs_and_patterns(
@@ -45,13 +34,12 @@ pub fn globset_from_globs_and_patterns(
     patterns: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> globset::GlobSet {
     let mut builder = globset::GlobSetBuilder::new();
-    for glob in globs.iter() {
-        builder.add(glob.clone());
-    }
-    for pattern in patterns.into_iter() {
-        if let Some(glob) = make_glob(pattern.as_ref()) {
-            builder.add(glob);
-        }
+    for glob in globs
+        .iter()
+        .cloned()
+        .chain(patterns.into_iter().filter_map(|pattern| make_glob(pattern.as_ref())))
+    {
+        builder.add(glob);
     }
     builder.build().expect("multiple globs to always fit into a globset")
 }
