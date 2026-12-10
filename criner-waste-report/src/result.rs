@@ -703,7 +703,7 @@ mod path_to_pattern_tests {
             matchers.iter(),
             vec![entry(&format!("c-1.0.0/{FONT}")), entry("c-1.0.0/README.md")],
         );
-        assert_eq!(patterns, vec!["fonts/source-serif-4/SourceSerif4\\[opsz-wght\\].ttf"]);
+        assert_eq!(patterns, vec!["fonts/source-serif-4/SourceSerif4[[]opsz-wght[]].ttf"]);
         let set = globset_from_patterns(&patterns);
         assert!(set.is_match(FONT));
         assert!(!set.is_match("fonts/source-serif-4/SourceSerif4o.ttf"));

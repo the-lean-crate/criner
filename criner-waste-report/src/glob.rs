@@ -3,6 +3,8 @@
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
+pub(crate) use globset::escape;
+
 pub(crate) fn make_glob(pattern: &str) -> globset::Glob {
     let build = |pattern: &str| {
         globset::GlobBuilder::new(pattern)
@@ -13,22 +15,6 @@ pub(crate) fn make_glob(pattern: &str) -> globset::Glob {
     };
     // invalid patterns match literally instead of panicking
     build(pattern).unwrap_or_else(|_| build(&escape(pattern)).expect("an escaped pattern is always a valid glob"))
-}
-
-/// Escapes glob metacharacters so `pattern` matches only itself, keeping a leading `!`.
-pub(crate) fn escape(pattern: &str) -> String {
-    let (negation, rest) = match pattern.strip_prefix('!') {
-        Some(rest) => ("!", rest),
-        None => ("", pattern),
-    };
-    let mut out = String::from(negation);
-    for c in rest.chars() {
-        if matches!(c, '\\' | '[' | ']' | '{' | '}' | '*' | '?') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 pub fn globset_from_patterns(patterns: impl IntoIterator<Item = impl AsRef<str>>) -> globset::GlobSet {
@@ -86,11 +72,5 @@ mod tests {
         let glob = make_glob("fonts/SourceSerif4[opsz-wght].ttf").compile_matcher();
         assert!(glob.is_match("fonts/SourceSerif4[opsz-wght].ttf"));
         assert!(!glob.is_match("fonts/SourceSerif4o.ttf"));
-    }
-
-    #[test]
-    fn escape_keeps_a_leading_negation() {
-        assert_eq!(escape("!a[b]"), "!a\\[b\\]");
-        assert_eq!(escape("a*b"), "a\\*b");
     }
 }
