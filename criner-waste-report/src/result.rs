@@ -390,10 +390,10 @@ fn included_paths_of(file: Option<(TarHeader, Option<&[u8]>)>) -> Vec<String> {
             COMPILE_TIME_INCLUDE
                 .captures_iter(data)
                 .map(|cap| {
-                    to_crate_relative_path(
+                    glob::escape(&to_crate_relative_path(
                         tar_path_to_utf8_str(&header.path),
                         std::str::from_utf8(&cap["include"]).expect("utf8 path"),
-                    )
+                    ))
                 })
                 .collect()
         })
@@ -410,7 +410,7 @@ fn find_paths_mentioned_in_build_script(build: Option<(TarHeader, Option<&[u8]>)
     build
         .and_then(|(header, maybe_data)| maybe_data.map(|d| (header, d)))
         .map(|(_, data)| {
-            let mut v: Vec<_> = BUILD_SCRIPT_PATHS
+            let v: Vec<_> = BUILD_SCRIPT_PATHS
                 .captures_iter(data)
                 .map(|cap| {
                     std::str::from_utf8(
@@ -437,21 +437,19 @@ fn find_paths_mentioned_in_build_script(build: Option<(TarHeader, Option<&[u8]>)
                     Path::new(p)
                         .parent()
                         .filter(|p| p.components().count() > 0)
-                        .and_then(|p| p.to_str().map(|s| s.to_string()))
+                        .and_then(|p| p.to_str().map(glob::escape))
                 })
                 .collect();
-            let possible_patterns = if dirs.is_empty() {
+            let v: Vec<_> = v.iter().map(|p| glob::escape(p)).collect();
+            if dirs.is_empty() {
+                let mut v = v;
                 v.extend(v.clone().into_iter().map(|p| format!("{}/*", p)));
                 v
             } else {
                 let mut dirs = optimize_directories(dirs.into_iter().map(|d| format!("{}/*", d)).collect());
                 dirs.extend(v.into_iter().map(|p| format!("{}/*", p)));
                 dirs
-            };
-            possible_patterns
-                .into_iter()
-                .filter(|p| glob::make_glob(p).is_some())
-                .collect()
+            }
         })
         .unwrap_or_default()
 }
