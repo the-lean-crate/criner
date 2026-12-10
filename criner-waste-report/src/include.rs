@@ -22,12 +22,13 @@ pub(crate) fn resolve(include: Patterns, crate_entries: Vec<TarHeader>) -> Resol
     // A multi-file pattern whose matches were all negated was likely negated on purpose
     let matches_exactly_one_excluded_file = |pattern: &str| {
         pattern.strip_prefix('!').is_none() && {
-            let glob = glob::make_glob(pattern).compile_matcher();
-            let mut matched = decoded_paths
-                .iter()
-                .zip(&included_before_reorder)
-                .filter(|(path, _)| glob.is_match(path));
-            matches!((matched.next(), matched.next()), (Some((_, false)), None))
+            glob::matcher(pattern).is_some_and(|glob| {
+                let mut matched = decoded_paths
+                    .iter()
+                    .zip(&included_before_reorder)
+                    .filter(|(path, _)| glob.is_match(path));
+                matches!((matched.next(), matched.next()), (Some((_, false)), None))
+            })
         }
     };
     // for conflicts, last pattern wins, so negations should be last
@@ -67,17 +68,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_include_that_is_not_a_valid_glob_still_includes_that_exact_file() {
-        // from gpui-ce-fonts; `z-w` is a reversed range
+    // from gpui-ce-fonts; `z-w` is a reversed range
+    const FONT: &str = "fonts/SourceSerif4[opsz-wght].ttf";
+
+    fn waste_for(include: Vec<String>) -> Vec<String> {
         let resolved = resolve(
-            vec!["fonts/SourceSerif4[opsz-wght].ttf".into()],
-            vec![
-                entry("c-1.0.0/fonts/SourceSerif4[opsz-wght].ttf"),
-                entry("c-1.0.0/fonts/other.ttf"),
-            ],
+            include,
+            vec![entry(&format!("c-1.0.0/{FONT}")), entry("c-1.0.0/fonts/other.ttf")],
         );
-        let waste: Vec<_> = resolved.waste.iter().map(|e| e.path.clone()).collect();
-        assert_eq!(waste, vec![b"c-1.0.0/fonts/other.ttf".to_vec()]);
+        resolved
+            .waste
+            .iter()
+            .map(|e| String::from_utf8(e.path.clone()).expect("utf8"))
+            .collect()
+    }
+
+    #[test]
+    fn an_escaped_path_include_keeps_that_exact_file() {
+        assert_eq!(waste_for(vec![glob::escape(FONT)]), vec!["c-1.0.0/fonts/other.ttf"]);
+    }
+
+    #[test]
+    fn an_invalid_include_is_ignored_while_valid_ones_still_apply() {
+        let waste = waste_for(vec![FONT.into(), "fonts/other.ttf".into()]);
+        assert_eq!(waste, vec![format!("c-1.0.0/{FONT}")]);
     }
 }

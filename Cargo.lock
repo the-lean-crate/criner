@@ -629,6 +629,7 @@ dependencies = [
  "horrorshow",
  "humantime",
  "ignore",
+ "log",
  "regex",
  "rmp-serde",
  "semver",

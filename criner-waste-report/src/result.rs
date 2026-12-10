@@ -1,5 +1,5 @@
 use super::{CargoConfig, Fix, Patterns, PotentialWaste, Report, TarHeader, WastedFile};
-use crate::glob::{self, make_glob};
+use crate::glob;
 pub use crate::glob::{globset_from_globs_and_patterns, globset_from_patterns};
 use std::sync::LazyLock;
 use std::{collections::BTreeSet, path::Path, path::PathBuf};
@@ -17,16 +17,16 @@ static STANDARD_EXCLUDE_MATCHERS: LazyLock<Vec<(&'static str, globset::GlobMatch
     standard_exclude_patterns()
         .iter()
         .cloned()
-        .map(|p| (p, make_glob(p).compile_matcher()))
+        .map(|p| (p, glob::standard(p).compile_matcher()))
         .collect()
 });
 static STANDARD_INCLUDE_GLOBS: LazyLock<Vec<globset::Glob>> =
-    LazyLock::new(|| standard_include_patterns().iter().map(|p| make_glob(p)).collect());
+    LazyLock::new(|| standard_include_patterns().iter().map(|p| glob::standard(p)).collect());
 static STANDARD_INCLUDE_MATCHERS: LazyLock<Vec<(&'static str, globset::GlobMatcher)>> = LazyLock::new(|| {
     standard_include_patterns()
         .iter()
         .cloned()
-        .map(|p| (p, make_glob(p).compile_matcher()))
+        .map(|p| (p, glob::standard(p).compile_matcher()))
         .collect()
 });
 
@@ -211,8 +211,9 @@ fn find_include_patterns_that_incorporate_exclude_patterns(
     let mut removed_include_patterns = Vec::new();
     let mut all_include_patterns = Vec::with_capacity(include_patterns.len());
     for pattern in include_patterns {
-        let glob = make_glob(&pattern);
-        let include = glob.compile_matcher();
+        let Some(include) = glob::matcher(&pattern) else {
+            continue;
+        };
         if entries_to_exclude
             .iter()
             .any(|e| include.is_match(tar_path_to_path(&e.path)))
@@ -447,7 +448,10 @@ fn find_paths_mentioned_in_build_script(build: Option<(TarHeader, Option<&[u8]>)
                 dirs.extend(v.into_iter().map(|p| format!("{}/*", p)));
                 dirs
             };
-            possible_patterns.into_iter().filter(|p| glob::is_valid(p)).collect()
+            possible_patterns
+                .into_iter()
+                .filter(|p| glob::make_glob(p).is_some())
+                .collect()
         })
         .unwrap_or_default()
 }
@@ -513,7 +517,7 @@ impl Report {
 
         let compile_time_include_matchers: Vec<_> = compile_time_include
             .iter()
-            .map(|s| (s.as_str(), make_glob(s).compile_matcher()))
+            .filter_map(|s| Some((s.as_str(), glob::matcher(s)?)))
             .collect();
         let include_patterns = simplify_includes(
             STANDARD_INCLUDE_MATCHERS
@@ -698,7 +702,7 @@ mod path_to_pattern_tests {
 
     #[test]
     fn a_single_matched_file_becomes_an_escaped_pattern_that_matches_only_itself() {
-        let matchers = [("fonts/**/*.ttf", make_glob("fonts/**/*.ttf").compile_matcher())];
+        let matchers = [("fonts/**/*.ttf", glob::matcher("fonts/**/*.ttf").unwrap())];
         let patterns = simplify_includes(
             matchers.iter(),
             vec![entry(&format!("c-1.0.0/{FONT}")), entry("c-1.0.0/README.md")],
