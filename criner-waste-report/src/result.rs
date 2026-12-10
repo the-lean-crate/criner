@@ -1,4 +1,6 @@
 use super::{CargoConfig, Fix, Patterns, PotentialWaste, Report, TarHeader, WastedFile};
+use crate::glob;
+pub use crate::glob::{globset_from_globs_and_patterns, globset_from_patterns};
 use std::sync::LazyLock;
 use std::{collections::BTreeSet, path::Path, path::PathBuf};
 
@@ -15,16 +17,16 @@ static STANDARD_EXCLUDE_MATCHERS: LazyLock<Vec<(&'static str, globset::GlobMatch
     standard_exclude_patterns()
         .iter()
         .cloned()
-        .map(|p| (p, make_glob(p).compile_matcher()))
+        .map(|p| (p, glob::standard(p).compile_matcher()))
         .collect()
 });
 static STANDARD_INCLUDE_GLOBS: LazyLock<Vec<globset::Glob>> =
-    LazyLock::new(|| standard_include_patterns().iter().map(|p| make_glob(p)).collect());
+    LazyLock::new(|| standard_include_patterns().iter().map(|p| glob::standard(p)).collect());
 static STANDARD_INCLUDE_MATCHERS: LazyLock<Vec<(&'static str, globset::GlobMatcher)>> = LazyLock::new(|| {
     standard_include_patterns()
         .iter()
         .cloned()
-        .map(|p| (p, make_glob(p).compile_matcher()))
+        .map(|p| (p, glob::standard(p).compile_matcher()))
         .collect()
 });
 
@@ -155,35 +157,13 @@ fn standard_include_patterns() -> &'static [&'static str] {
     ]
 }
 
-pub fn globset_from_patterns(patterns: impl IntoIterator<Item = impl AsRef<str>>) -> globset::GlobSet {
-    let mut builder = globset::GlobSetBuilder::new();
-    for pattern in patterns.into_iter() {
-        builder.add(make_glob(pattern.as_ref()));
-    }
-    builder.build().expect("multiple globs to always fit into a globset")
-}
-
-pub fn globset_from_globs_and_patterns(
-    globs: &[globset::Glob],
-    patterns: impl IntoIterator<Item = impl AsRef<str>>,
-) -> globset::GlobSet {
-    let mut builder = globset::GlobSetBuilder::new();
-    for glob in globs.iter() {
-        builder.add(glob.clone());
-    }
-    for pattern in patterns.into_iter() {
-        builder.add(make_glob(pattern.as_ref()));
-    }
-    builder.build().expect("multiple globs to always fit into a globset")
-}
-
 fn split_by_matching_directories(
     entries: Vec<TarHeader>,
     directories: &[TarHeader],
 ) -> (Vec<TarHeader>, Vec<TarHeader>) {
     // Shortcut: we assume '/' as path separator, which is true for all paths in crates.io except for 214 :D - it's OK to not find things in that case.
     let globs = globset_from_patterns(directories.iter().map(|e| {
-        let mut s = tar_path_to_utf8_str(&e.path).to_string();
+        let mut s = glob::escape(tar_path_to_utf8_str(&e.path));
         s.push_str("/**");
         s
     }));
@@ -217,8 +197,9 @@ fn remove_implicit_includes(include_patterns: &mut Patterns, mut removed_include
 /// Note that one could also use negated patterns, so keep the 'pattern to not match', but add a specific negation.
 /// HELP WANTED: This could be done by finding the common ancestors and resolve to patterns that match their children most specifically
 /// See https://github.com/the-lean-crate/criner/issues/2
-fn turn_file_paths_into_patterns(added_include_patterns: Patterns, _pattern_to_not_match: &str) -> Patterns {
-    added_include_patterns
+fn turn_file_paths_into_patterns(file_paths: Patterns, _pattern_to_not_match: &str) -> Patterns {
+    // paths can contain glob metacharacters
+    file_paths.iter().map(|path| glob::escape(path)).collect()
 }
 
 fn find_include_patterns_that_incorporate_exclude_patterns(
@@ -230,8 +211,9 @@ fn find_include_patterns_that_incorporate_exclude_patterns(
     let mut removed_include_patterns = Vec::new();
     let mut all_include_patterns = Vec::with_capacity(include_patterns.len());
     for pattern in include_patterns {
-        let glob = make_glob(&pattern);
-        let include = glob.compile_matcher();
+        let Some(include) = glob::matcher(&pattern) else {
+            continue;
+        };
         if entries_to_exclude
             .iter()
             .any(|e| include.is_match(tar_path_to_path(&e.path)))
@@ -256,15 +238,6 @@ fn find_include_patterns_that_incorporate_exclude_patterns(
     (all_include_patterns, added_include_patterns, removed_include_patterns)
 }
 
-pub(crate) fn make_glob(pattern: &str) -> globset::Glob {
-    globset::GlobBuilder::new(pattern)
-        .literal_separator(false)
-        .case_insensitive(false)
-        .backslash_escape(true) // most paths in crates.io are forward slashes, there are only 214 or so with backslashes
-        .build()
-        .expect("valid include patterns")
-}
-
 fn simplify_includes<'a>(
     include_patterns_and_matchers: impl Iterator<Item = &'a (&'a str, globset::GlobMatcher)>,
     mut entries: Vec<TarHeader>,
@@ -282,7 +255,7 @@ fn simplify_includes<'a>(
         match matched.len() {
             0 => {}
             1 => {
-                out_patterns.push(matched[0].clone());
+                out_patterns.push(glob::escape(&matched[0]));
             }
             _ => {
                 out_patterns.push((*pattern).to_string());
@@ -417,10 +390,10 @@ fn included_paths_of(file: Option<(TarHeader, Option<&[u8]>)>) -> Vec<String> {
             COMPILE_TIME_INCLUDE
                 .captures_iter(data)
                 .map(|cap| {
-                    to_crate_relative_path(
+                    glob::escape(&to_crate_relative_path(
                         tar_path_to_utf8_str(&header.path),
                         std::str::from_utf8(&cap["include"]).expect("utf8 path"),
-                    )
+                    ))
                 })
                 .collect()
         })
@@ -437,7 +410,7 @@ fn find_paths_mentioned_in_build_script(build: Option<(TarHeader, Option<&[u8]>)
     build
         .and_then(|(header, maybe_data)| maybe_data.map(|d| (header, d)))
         .map(|(_, data)| {
-            let mut v: Vec<_> = BUILD_SCRIPT_PATHS
+            let v: Vec<_> = BUILD_SCRIPT_PATHS
                 .captures_iter(data)
                 .map(|cap| {
                     std::str::from_utf8(
@@ -464,21 +437,19 @@ fn find_paths_mentioned_in_build_script(build: Option<(TarHeader, Option<&[u8]>)
                     Path::new(p)
                         .parent()
                         .filter(|p| p.components().count() > 0)
-                        .and_then(|p| p.to_str().map(|s| s.to_string()))
+                        .and_then(|p| p.to_str().map(glob::escape))
                 })
                 .collect();
-            let possible_patterns = if dirs.is_empty() {
+            let v: Vec<_> = v.iter().map(|p| glob::escape(p)).collect();
+            if dirs.is_empty() {
+                let mut v = v;
                 v.extend(v.clone().into_iter().map(|p| format!("{}/*", p)));
                 v
             } else {
                 let mut dirs = optimize_directories(dirs.into_iter().map(|d| format!("{}/*", d)).collect());
                 dirs.extend(v.into_iter().map(|p| format!("{}/*", p)));
                 dirs
-            };
-            possible_patterns
-                .into_iter()
-                .filter_map(|p| globset::Glob::new(&p).ok().map(|_| p))
-                .collect()
+            }
         })
         .unwrap_or_default()
 }
@@ -498,7 +469,8 @@ fn potential_negated_includes(entries: Vec<TarHeader>, patters_to_avoid: globset
 }
 
 fn add_to_includes_if_non_default(file_path: &str, include: &mut Patterns) {
-    let recursive_pattern = Path::new(file_path).parent().expect("file path as input").join("**");
+    let parent = Path::new(file_path).parent().expect("file path as input");
+    let recursive_pattern = Path::new(&glob::escape(parent.to_str().expect("utf8 only"))).join("**");
     if !standard_include_patterns().contains(&recursive_pattern.join("*").to_str().expect("utf8 only")) {
         include.push(recursive_pattern.join("*.rs").to_str().expect("utf 8 only").to_string())
     }
@@ -543,7 +515,7 @@ impl Report {
 
         let compile_time_include_matchers: Vec<_> = compile_time_include
             .iter()
-            .map(|s| (s.as_str(), make_glob(s).compile_matcher()))
+            .filter_map(|s| Some((s.as_str(), glob::matcher(s)?)))
             .collect();
         let include_patterns = simplify_includes(
             STANDARD_INCLUDE_MATCHERS
@@ -708,5 +680,54 @@ impl Report {
             compile_time_includes,
             maybe_build_script_path,
         )
+    }
+}
+
+#[cfg(test)]
+mod path_to_pattern_tests {
+    use super::*;
+
+    fn entry(path: &str) -> TarHeader {
+        TarHeader {
+            path: path.as_bytes().to_vec(),
+            size: 10,
+            entry_type: b'0',
+        }
+    }
+
+    // from gpui-ce-fonts
+    const FONT: &str = "fonts/source-serif-4/SourceSerif4[opsz-wght].ttf";
+
+    #[test]
+    fn a_single_matched_file_becomes_an_escaped_pattern_that_matches_only_itself() {
+        let matchers = [("fonts/**/*.ttf", glob::matcher("fonts/**/*.ttf").unwrap())];
+        let patterns = simplify_includes(
+            matchers.iter(),
+            vec![entry(&format!("c-1.0.0/{FONT}")), entry("c-1.0.0/README.md")],
+        );
+        assert_eq!(patterns, vec!["fonts/source-serif-4/SourceSerif4[[]opsz-wght[]].ttf"]);
+        let set = globset_from_patterns(&patterns);
+        assert!(set.is_match(FONT));
+        assert!(!set.is_match("fonts/source-serif-4/SourceSerif4o.ttf"));
+    }
+
+    #[test]
+    fn file_paths_turned_into_patterns_are_escaped() {
+        let patterns = turn_file_paths_into_patterns(vec![FONT.into()], "fonts/**");
+        assert!(globset_from_patterns(&patterns).is_match(FONT));
+    }
+
+    #[test]
+    fn directories_with_metacharacters_still_split_their_files_off() {
+        let directories = [entry("c-1.0.0/fonts/odd[a-z]dir")];
+        let (matched, unmatched) = split_by_matching_directories(
+            vec![
+                entry("c-1.0.0/fonts/odd[a-z]dir/a.ttf"),
+                entry("c-1.0.0/fonts/oddxdir/b.ttf"),
+            ],
+            &directories,
+        );
+        assert_eq!(matched.len(), 1);
+        assert_eq!(unmatched.len(), 1);
     }
 }
