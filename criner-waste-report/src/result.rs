@@ -163,7 +163,7 @@ fn split_by_matching_directories(
 ) -> (Vec<TarHeader>, Vec<TarHeader>) {
     // Shortcut: we assume '/' as path separator, which is true for all paths in crates.io except for 214 :D - it's OK to not find things in that case.
     let globs = globset_from_patterns(directories.iter().map(|e| {
-        let mut s = tar_path_to_utf8_str(&e.path).to_string();
+        let mut s = glob::escape(tar_path_to_utf8_str(&e.path));
         s.push_str("/**");
         s
     }));
@@ -197,8 +197,9 @@ fn remove_implicit_includes(include_patterns: &mut Patterns, mut removed_include
 /// Note that one could also use negated patterns, so keep the 'pattern to not match', but add a specific negation.
 /// HELP WANTED: This could be done by finding the common ancestors and resolve to patterns that match their children most specifically
 /// See https://github.com/the-lean-crate/criner/issues/2
-fn turn_file_paths_into_patterns(added_include_patterns: Patterns, _pattern_to_not_match: &str) -> Patterns {
-    added_include_patterns
+fn turn_file_paths_into_patterns(file_paths: Patterns, _pattern_to_not_match: &str) -> Patterns {
+    // paths can contain glob metacharacters, e.g. the variable font `Font[opsz-wght].ttf`
+    file_paths.iter().map(|path| glob::escape(path)).collect()
 }
 
 fn find_include_patterns_that_incorporate_exclude_patterns(
@@ -253,7 +254,7 @@ fn simplify_includes<'a>(
         match matched.len() {
             0 => {}
             1 => {
-                out_patterns.push(matched[0].clone());
+                out_patterns.push(glob::escape(&matched[0]));
             }
             _ => {
                 out_patterns.push((*pattern).to_string());
@@ -466,7 +467,8 @@ fn potential_negated_includes(entries: Vec<TarHeader>, patters_to_avoid: globset
 }
 
 fn add_to_includes_if_non_default(file_path: &str, include: &mut Patterns) {
-    let recursive_pattern = Path::new(file_path).parent().expect("file path as input").join("**");
+    let parent = Path::new(file_path).parent().expect("file path as input");
+    let recursive_pattern = Path::new(&glob::escape(parent.to_str().expect("utf8 only"))).join("**");
     if !standard_include_patterns().contains(&recursive_pattern.join("*").to_str().expect("utf8 only")) {
         include.push(recursive_pattern.join("*.rs").to_str().expect("utf 8 only").to_string())
     }
@@ -676,5 +678,54 @@ impl Report {
             compile_time_includes,
             maybe_build_script_path,
         )
+    }
+}
+
+#[cfg(test)]
+mod path_to_pattern_tests {
+    use super::*;
+
+    fn entry(path: &str) -> TarHeader {
+        TarHeader {
+            path: path.as_bytes().to_vec(),
+            size: 10,
+            entry_type: b'0',
+        }
+    }
+
+    // taken from a real crate (gpui-ce-fonts): a variable font whose file name contains brackets
+    const FONT: &str = "fonts/source-serif-4/SourceSerif4[opsz-wght].ttf";
+
+    #[test]
+    fn a_single_matched_file_becomes_an_escaped_pattern_that_matches_only_itself() {
+        let matchers = [("fonts/**/*.ttf", make_glob("fonts/**/*.ttf").compile_matcher())];
+        let patterns = simplify_includes(
+            matchers.iter(),
+            vec![entry(&format!("c-1.0.0/{FONT}")), entry("c-1.0.0/README.md")],
+        );
+        assert_eq!(patterns, vec!["fonts/source-serif-4/SourceSerif4\\[opsz-wght\\].ttf"]);
+        let set = globset_from_patterns(&patterns);
+        assert!(set.is_match(FONT));
+        assert!(!set.is_match("fonts/source-serif-4/SourceSerif4o.ttf"));
+    }
+
+    #[test]
+    fn file_paths_turned_into_patterns_are_escaped() {
+        let patterns = turn_file_paths_into_patterns(vec![FONT.into()], "fonts/**");
+        assert!(globset_from_patterns(&patterns).is_match(FONT));
+    }
+
+    #[test]
+    fn directories_with_metacharacters_still_split_their_files_off() {
+        let directories = [entry("c-1.0.0/fonts/odd[a-z]dir")];
+        let (matched, unmatched) = split_by_matching_directories(
+            vec![
+                entry("c-1.0.0/fonts/odd[a-z]dir/a.ttf"),
+                entry("c-1.0.0/fonts/oddxdir/b.ttf"),
+            ],
+            &directories,
+        );
+        assert_eq!(matched.len(), 1);
+        assert_eq!(unmatched.len(), 1);
     }
 }

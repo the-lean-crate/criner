@@ -1,7 +1,9 @@
-//! All glob handling for include/exclude patterns lives here. Patterns come straight from crates'
-//! manifests, so they can be anything, including things cargo accepts but a strict glob parser
-//! rejects (e.g. `Font[opsz-wght].ttf`, where `z-w` reads as a reversed range). Nothing in here
-//! may panic on such a pattern: an invalid one is matched as a literal path instead.
+//! All glob handling for include/exclude patterns lives here.
+//!
+//! Where we turn a file path into a pattern we must `escape` it first: real paths contain glob
+//! metacharacters (the variable font `Font[opsz-wght].ttf`, where `z-w` reads as a reversed range).
+//! Patterns that come from a manifest can still be invalid, which current cargo rejects outright;
+//! those are matched as literal paths so that analysing one odd crate never aborts a whole run.
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
@@ -13,9 +15,8 @@ pub(crate) fn make_glob(pattern: &str) -> globset::Glob {
             .backslash_escape(true) // most paths in crates.io are forward slashes, there are only 214 or so with backslashes
             .build()
     };
-    // A manifest can ship a pattern that isn't a valid glob, e.g. `Font[opsz-wght].ttf` where `z-w`
-    // is a reversed range. Cargo accepts those, so rather than abort the whole run, match the
-    // pattern as a literal path instead.
+    // An invalid pattern (e.g. an old manifest cargo would reject today) matches as a literal path
+    // rather than panicking.
     build(pattern).unwrap_or_else(|_| build(&escape(pattern)).expect("an escaped pattern is always a valid glob"))
 }
 
