@@ -12,21 +12,12 @@ include = ["src/**/*", "LICENSE.md", "README.md", "!**/*_test/*"]
 [lib]
 doctest = false
 
-# needed to pin feature set on crates-index-diff's transitive gix (Send bounds)
-[package.metadata.cargo-shear]
-ignored = ["gix-for-configuration"]
-
 [dependencies]
 thiserror = "2.0.20"
-futures-util = { version = "0.3.32", default-features = false, features = ["io", "sink"]}
-crates-index-diff = "34.0.0"
-gix-for-configuration = { package = "gix", version = "0.91.0", features = ["parallel"] }
-prodash = { version = "31.0.0", default-features = false, features = ["render-tui", "render-tui-crossterm", "local-time", "progress-tree", "progress-tree-log"] }
-hex = "0.4.3"
+prodash = { version = "31.0.0", default-features = false, features = ["progress-tree"] }
 rmp-serde = "1.3.1"
 serde_derive = "1.0.228"
 serde = "1.0.228"
-humantime = "2.3.0"
 log = "0.4.32"
 reqwest = { version = "0.13.4", features = ["gzip"] }
 http = { version = "1.4.2", default-features = false }
@@ -36,32 +27,19 @@ bytesize = "2.4.0"
 rmpv = "1.3.1"
 rusqlite = { version = "0.43.0", features = ["bundled", "unlock_notify"] }
 parking_lot = "0.13.0"
-async-trait = "0.1.89"
 semver = "1.0.28"
-futures-lite = "2.6.1"
-blocking = "1.6.2"
-async-channel = "2.5.0"
-once_cell = "1.21.4"
-async-executor = "1.14.0"
-async-io = "2.6.0"
-async-compat = "0.2.5" # increase this version to get more recent tokio releases
 # for properly shutting down the GUI when SIGTERM is sent directly
-ctrlc = { version = "3.5.2", features = ["termination"] }
 jiff = { version = "1.1.1", features = ["serde"] }
-time = { version = "0.3.49", features = ["formatting", "local-offset", "macros", "parsing"] }
 
 # for parsing csv files contained in crates-db-download
 csv = "1.4.0"
 # for deleting old database dumps - they remain on disk for a day at most
-glob = "0.3.3"
 
 # for the JSON-encoded feature maps in the crates.io csv download
 serde_json = "1.0.150"
-globset = "0.4.18"
-regex = "1.12.4"
-criner-waste-report = { version = "^0.1.6", path = "../criner-waste-report" }
 reqwest-middleware = "0.5.2"
 reqwest-retry = "0.9.1"
+async-trait = "0.1.89"
 tokio = { version = "1.29", default-features = false, features = ["io-util", "time"] }
 
 [dev-dependencies]

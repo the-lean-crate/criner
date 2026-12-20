@@ -1,11 +1,7 @@
 use super::csv_model;
 use crate::{model::db_dump, utils::parse_semver};
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 use std::time::SystemTime;
-
-static PERSON: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new("(?P<name>[\\w ]+)(<(?P<email>.*)>)?").expect("valid statically known regex"));
 
 impl From<csv_model::User> for db_dump::Actor {
     fn from(
@@ -147,18 +143,6 @@ impl From<csv_model::Category> for db_dump::Category {
             path,
             slug,
         }
-    }
-}
-
-impl From<String> for db_dump::Person {
-    fn from(v: String) -> Self {
-        PERSON
-            .captures(&v)
-            .map(|cap| db_dump::Person {
-                name: cap.name("name").expect("name should always exist").as_str().to_owned(),
-                email: cap.name("email").map(|e| e.as_str().to_owned()),
-            })
-            .unwrap_or_default()
     }
 }
 

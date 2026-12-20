@@ -20,8 +20,6 @@ test = false
 
 [dependencies]
 clap = { version = "4.6.1", features = ["derive"] }
-humantime = "2.3.0"
-time = { version = "0.3.49", features = ["parsing", "macros" ] }
 criner = { version = "^0.4.1", path = "./criner" }
 env_logger = { version = "0.11.10", default-features = false, features = ["auto-color", "humantime"] }
 
