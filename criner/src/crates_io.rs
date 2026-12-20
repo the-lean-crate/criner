@@ -1,15 +1,15 @@
 //! The crates.io file server, which asks bots to identify themselves: https://crates.io/data-access
 //! Requests that fail in a way that may pass, like a rate limit or a server error, are retried with backoff.
 
+use crate::Error;
 use crate::Result;
-use futures_util::TryStreamExt;
-use reqwest::Url;
+use reqwest::header::{ETAG, IF_RANGE, RANGE};
+use reqwest::{StatusCode, Url};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use std::ops::RangeInclusive;
 use std::time::Duration;
-use tokio::io::AsyncWrite;
-use tokio_util::io::StreamReader;
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 pub struct Config {
     pub base_url: Url,
@@ -19,14 +19,16 @@ pub struct Config {
     pub retry_delay: RangeInclusive<Duration>,
 }
 
+const BACKOFF_BASE: u32 = 5; // 1s, 5s, then 15s at most between 3 retries
+
 impl Default for Config {
     fn default() -> Self {
         Config {
             base_url: "https://static.crates.io".parse().expect("valid statically known url"),
             connect_timeout: Duration::from_secs(10),
             chunk_read_timeout: Duration::from_secs(30),
-            retries: 5,
-            retry_delay: Duration::from_secs(1)..=Duration::from_secs(60),
+            retries: 3,
+            retry_delay: Duration::from_secs(1)..=Duration::from_secs(15),
         }
     }
 }
@@ -34,6 +36,7 @@ impl Default for Config {
 pub struct CratesIo {
     client: ClientWithMiddleware,
     base_url: Url,
+    retries: u32,
 }
 
 impl CratesIo {
@@ -46,6 +49,7 @@ impl CratesIo {
         );
         let retries = ExponentialBackoff::builder()
             .retry_bounds(*config.retry_delay.start(), *config.retry_delay.end())
+            .base(BACKOFF_BASE)
             .build_with_max_retries(config.retries);
         Ok(CratesIo {
             client: ClientBuilder::new(
@@ -59,6 +63,7 @@ impl CratesIo {
             .with(RetryTransientMiddleware::new_with_policy(retries))
             .build(),
             base_url: config.base_url,
+            retries: config.retries,
         })
     }
 
@@ -67,18 +72,49 @@ impl CratesIo {
         Ok(response.bytes().await?.to_vec())
     }
 
+    /// A download that breaks off partway continues from the byte it reached, up to `retries` times.
     pub async fn db_dump(&self, mut to: impl AsyncWrite + Unpin) -> Result<()> {
-        let body = self.get("db-dump.tar.gz").await?.bytes_stream();
-        tokio::io::copy(&mut StreamReader::new(body.map_err(std::io::Error::other)), &mut to).await?;
-        Ok(())
+        let url = self.url("db-dump.tar.gz");
+        let (mut written, mut etag, mut resumes) = (0_u64, None, 0);
+        loop {
+            let mut request = self.client.get(url.clone());
+            if written > 0 {
+                request = request.header(RANGE, format!("bytes={written}-"));
+                if let Some(etag) = &etag {
+                    request = request.header(IF_RANGE, etag);
+                }
+            }
+            let mut response = request.send().await?.error_for_status()?;
+            if written > 0 && response.status() != StatusCode::PARTIAL_CONTENT {
+                return Err(Error::Message(format!(
+                    "cannot continue the db-dump from byte {written}, the server answered {}",
+                    response.status()
+                )));
+            }
+            etag = etag.or_else(|| response.headers().get(ETAG).cloned());
+            loop {
+                match response.chunk().await {
+                    Ok(Some(chunk)) => {
+                        to.write_all(&chunk).await?;
+                        written += chunk.len() as u64;
+                    }
+                    Ok(None) => return Ok(()),
+                    Err(err) if resumes == self.retries => return Err(err.into()),
+                    Err(_) => break,
+                }
+            }
+            resumes += 1;
+        }
+    }
+
+    fn url(&self, path: &str) -> Url {
+        self.base_url
+            .join(path)
+            .expect("a path that starts with a fixed name is relative")
     }
 
     async fn get(&self, path: &str) -> Result<reqwest::Response> {
-        let url = self
-            .base_url
-            .join(path)
-            .expect("a path that starts with a fixed name is relative");
-        Ok(self.client.get(url).send().await?.error_for_status()?)
+        Ok(self.client.get(self.url(path)).send().await?.error_for_status()?)
     }
 }
 
@@ -89,7 +125,7 @@ mod tests {
     use wiremock::matchers::{header_regex, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    const RETRIES: u32 = 5;
+    const RETRIES: u32 = 3;
 
     async fn crates_io() -> (MockServer, CratesIo) {
         let server = MockServer::start().await;
@@ -160,5 +196,60 @@ mod tests {
         answer(&server, response, calls).await;
 
         assert!(crates_io.crate_file("foo", "1.0.0").await.is_err());
+    }
+
+    /// Serves the dump cut off after "the ", then answers the request to continue with `second`.
+    /// Returns where it listens and the second request as received.
+    async fn serve_a_cut_dump(second: &'static str) -> (Url, tokio::task::JoinHandle<String>) {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap()).parse().unwrap();
+        let task = tokio::spawn(async move {
+            let mut buf = [0; 2048];
+            let (mut first, _) = listener.accept().await.unwrap();
+            let _request = first.read(&mut buf).await.unwrap();
+            first
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nETag: \"v1\"\r\n\r\nthe ")
+                .await
+                .unwrap();
+            drop(first);
+            let (mut next, _) = listener.accept().await.unwrap();
+            let read = next.read(&mut buf).await.unwrap();
+            next.write_all(second.as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&buf[..read]).to_lowercase()
+        });
+        (url, task)
+    }
+
+    async fn crates_io_at(base_url: Url) -> CratesIo {
+        let millisecond = Duration::from_millis(1);
+        let config = Config {
+            base_url,
+            retry_delay: millisecond..=millisecond,
+            ..Config::default()
+        };
+        CratesIo::new("me@example.com", config).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_db_dump_that_breaks_off_continues_where_it_stopped() {
+        let (url, server) = serve_a_cut_dump("HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\n\r\ndump").await;
+        let mut written = Vec::new();
+
+        crates_io_at(url).await.db_dump(&mut written).await.unwrap();
+
+        assert_eq!(written, b"the dump");
+        let request = server.await.unwrap();
+        assert!(request.contains("range: bytes=4-"), "{request}");
+        assert!(request.contains("if-range: \"v1\""), "{request}");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_continue_is_an_error_and_not_a_garbled_dump() {
+        let (url, _server) = serve_a_cut_dump("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nthe dump").await;
+
+        let result = crates_io_at(url).await.db_dump(&mut Vec::new()).await;
+
+        assert!(result.is_err());
     }
 }
