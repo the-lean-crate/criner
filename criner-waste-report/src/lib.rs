@@ -4,6 +4,9 @@ mod glob;
 mod include;
 pub mod result;
 
+/// Identifies the report logic, so stored results can be recomputed when it changes.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[cfg(test)]
 mod test;
 

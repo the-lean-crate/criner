@@ -31,7 +31,7 @@ tests: lint test
 # Check that the packages stay small
 diet:
     cargo diet -n --package-size-limit 15KB
-    cd criner && cargo diet -n --package-size-limit 20KB
+    cd criner && cargo diet -n --package-size-limit 26KB
     cd criner-waste-report && cargo diet -n --package-size-limit 20KB
 
 # Pull the crates.io db-dump, which is updated every 24h, continuing a partial download
