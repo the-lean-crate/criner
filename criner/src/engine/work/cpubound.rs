@@ -1,6 +1,6 @@
-use crate::engine::report::waste::{CargoConfig, tar_path_to_utf8_str};
 use crate::{Error, error::Result, model, persistence};
 use async_trait::async_trait;
+use criner_waste_report::{CargoConfig, tar_path_to_utf8_str};
 use std::io::Seek;
 use std::{fs::File, io::BufReader, io::Read, path::PathBuf, time::SystemTime};
 

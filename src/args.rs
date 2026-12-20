@@ -49,16 +49,6 @@ pub enum SubCommands {
         #[clap(long, alias = "io", value_name = "io", default_value = "10")]
         io_bound_processors: u32,
 
-        /// The amount of CPU- and Output-bound processors to run concurrently.
-        ///
-        /// These will perform a computation followed by flushing its result to disk in the form
-        /// of multiple small files.
-        /// It's recommended to adjust that number to whatever can saturate the speed of writing to disk,
-        /// as these processors will yield when writing, allowing other processors to compute.
-        /// Computes are relatively inexpensive compared to the writes.
-        #[clap(long, alias = "cpu-o", value_name = "cpu-o", default_value = "20")]
-        cpu_o_bound_processors: u32,
-
         /// The amount of CPU-bound processors to run concurrently.
         ///
         /// One can assume that one of these can occupy one core of a CPU.
@@ -90,14 +80,6 @@ pub enum SubCommands {
         #[clap(long, short = 'P')]
         process_at_most: Option<usize>,
 
-        /// The time between each reporting and processing run, specified in humantime, like 10s, 5min, or 2h, or '3h 2min 2s'
-        #[clap(long, short = 'r', default_value = "5min")]
-        report_every: humantime::Duration,
-
-        /// If set, the amount of times the reporting stage will run. If set to 0, they will never run.
-        #[clap(long, short = 'R')]
-        report_at_most: Option<usize>,
-
         /// If set, declare at which local time to download the crates.io database and digest it.
         ///
         /// This job runs every 24h, as the database is updated that often.
@@ -105,12 +87,6 @@ pub enum SubCommands {
         /// Format is HH:MM, e.g. '14:30' for 2:30 pm or 03:15 for quarter past 3 in the morning.
         #[clap(long, short = 'd', value_parser = parse_local_time)]
         download_crates_io_database_every_24_hours_starting_at: Option<time::Time>,
-
-        /// If set, the reporting stage will only iterate over crates that match the given standard unix glob.
-        ///
-        /// moz* would match only crates starting with 'moz' for example.
-        #[clap(long, short = 'g')]
-        glob: Option<String>,
 
         /// Path to the possibly existing database. It's used to persist all mining results.
         #[clap(default_value = "criner.db")]
@@ -126,7 +102,6 @@ impl Default for SubCommands {
             progress_message_scrollback_buffer_size: 100,
             io_bound_processors: 5,
             cpu_bound_processors: 2,
-            cpu_o_bound_processors: 10,
             repository: None,
             time_limit: None,
             fetch_every: std::time::Duration::from_secs(60).into(),
@@ -137,10 +112,7 @@ impl Default for SubCommands {
             download_crates_io_database_every_24_hours_starting_at: Some(
                 parse_local_time("3:00").expect("valid statically known time"),
             ),
-            report_every: std::time::Duration::from_secs(60).into(),
-            report_at_most: None,
             db_path: PathBuf::from("criner.db"),
-            glob: None,
         }
     }
 }

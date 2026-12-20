@@ -1,4 +1,3 @@
-use crate::persistence::KEY_SEP_CHAR;
 use crate::{
     Result,
     model::{Context, Crate, TaskResult},
@@ -57,13 +56,6 @@ pub fn new_key_value_insertion<'conn>(
     connection: &'conn rusqlite::Connection,
 ) -> Result<rusqlite::Statement<'conn>> {
     Ok(connection.prepare(&format!("REPLACE INTO '{}' (key, data) VALUES (?1, ?2)", table_name))?)
-}
-
-pub fn new_key_insertion<'conn>(
-    table_name: &str,
-    connection: &'conn rusqlite::Connection,
-) -> Result<rusqlite::Statement<'conn>> {
-    Ok(connection.prepare(&format!("REPLACE INTO {} (key) VALUES (?1)", table_name))?)
 }
 
 pub fn value_iter<'stm, 'conn, StorageItem>(
@@ -294,40 +286,6 @@ impl TableAccess for TaskTable {
 
     fn into_connection(self) -> ThreadSafeConnection {
         self.inner
-    }
-}
-
-pub struct ReportsTree {
-    pub(crate) inner: ThreadSafeConnection,
-}
-
-impl ReportsTree {
-    pub fn table_name() -> &'static str {
-        "report_done"
-    }
-
-    pub fn key_buf(crate_name: &str, crate_version: &str, report_name: &str, report_version: &str, buf: &mut String) {
-        buf.push_str(crate_name);
-        buf.push(KEY_SEP_CHAR);
-        buf.push_str(crate_version);
-        buf.push(KEY_SEP_CHAR);
-        buf.push_str(report_name);
-        buf.push(KEY_SEP_CHAR);
-        buf.push_str(report_version);
-    }
-
-    pub fn is_done(&self, key: impl AsRef<str>) -> bool {
-        self.inner
-            .lock()
-            .query_row(
-                &format!("SELECT key FROM {} where key = '{}'", Self::table_name(), key.as_ref()),
-                [],
-                |_r| Ok(()),
-            )
-            .optional()
-            .ok()
-            .unwrap_or_default()
-            .is_some_and(|_: ()| true)
     }
 }
 

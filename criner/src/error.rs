@@ -36,8 +36,6 @@ pub enum Error {
     #[error(transparent)]
     RmpSerdeEncode(#[from] rmp_serde::encode::Error),
     #[error(transparent)]
-    Git2(#[from] git2::Error),
-    #[error(transparent)]
     IndexDiffInit(#[from] crates_index_diff::index::init::Error),
     #[error(transparent)]
     IndexDiffChanges(#[from] crates_index_diff::index::diff::Error),
@@ -55,8 +53,6 @@ pub enum Error {
     Rusqlite(#[from] rusqlite::Error),
     #[error(transparent)]
     GlobSet(#[from] globset::Error),
-    #[error(transparent)]
-    Horrorshow(#[from] horrorshow::Error),
     #[error(transparent)]
     SystemTime(#[from] std::time::SystemTimeError),
     #[error(transparent)]

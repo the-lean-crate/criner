@@ -37,11 +37,6 @@ impl Db {
                     name
                 ))?;
             }
-            transaction.execute_batch(
-                "CREATE TABLE IF NOT EXISTS report_done (
-                        key             TEXT PRIMARY KEY NOT NULL
-                )",
-            )?;
             transaction.commit()?;
         }
 
@@ -88,11 +83,6 @@ impl Db {
     }
     pub fn open_context(&self) -> Result<MetaTable> {
         Ok(MetaTable {
-            inner: self.open_connection()?,
-        })
-    }
-    pub fn open_reports(&self) -> Result<ReportsTree> {
-        Ok(ReportsTree {
             inner: self.open_connection()?,
         })
     }
