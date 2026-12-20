@@ -12,6 +12,13 @@ pub enum Error {
     UnknownCategory(u32),
     #[error("{0:?} cannot be joined to the base url")]
     Path(String),
+    #[error("{}: {source}", path.display())]
+    Migrate {
+        path: std::path::PathBuf,
+        source: rusqlite_migration::Error,
+    },
+    #[error("a task measuring a crate stopped: {0}")]
+    Join(#[from] tokio::task::JoinError),
     #[error(transparent)]
     RmpSerdeEncode(#[from] rmp_serde::encode::Error),
     #[error(transparent)]

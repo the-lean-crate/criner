@@ -1,0 +1,192 @@
+//! `waste-db`: package waste of each crate's latest version, one sqlite row per crate.
+//! Each row commits as it is measured and up-to-date crates are skipped, so an interrupted run resumes.
+
+mod dump;
+#[cfg(test)]
+mod fixtures;
+mod plan;
+mod store;
+mod waste;
+
+use crate::Result;
+use crate::crates_io::{Client, Config};
+use crate::model::db_dump;
+use futures_util::{StreamExt, stream};
+use plan::{Plan, plan};
+use std::path::PathBuf;
+use store::Store;
+use waste::{Waste, waste_of_crate_file};
+
+/// Crates downloaded at the same time.
+const CONCURRENCY: usize = 8;
+
+pub struct Options {
+    /// The database the db-dump is ingested into and read from.
+    pub db_path: PathBuf,
+    /// The sqlite file to create or update in place.
+    pub output: PathBuf,
+    /// A db-dump tarball to ingest first.
+    pub db_dump: Option<PathBuf>,
+    /// Only the most downloaded crates.
+    pub limit: Option<usize>,
+    /// For the User-Agent, per https://crates.io/data-access
+    pub contact: String,
+}
+
+pub fn run(options: Options) -> Result<()> {
+    let crates = dump::crates_by_downloads(&options.db_path, options.db_dump)?;
+    let client = Client::new(&options.contact, Config::default())?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(compute(&Store::open(&options.output)?, &crates, options.limit, &client))
+}
+
+async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>, client: &Client) -> Result<()> {
+    let Plan { pending, current } = plan(crates, limit, &store.measured_versions()?)?;
+    log::info!(
+        "{} crates to measure, {current} already measured at their latest version, of {} in the db-dump",
+        pending.len(),
+        crates.len()
+    );
+
+    let mut measured = stream::iter(&pending)
+        .map(|p| async move {
+            log::debug!("{}-{}: measuring", p.krate.name, p.latest.semver);
+            (p, measure(client, &p.krate.name, &p.latest.semver).await)
+        })
+        .buffer_unordered(CONCURRENCY);
+    let mut failed = 0;
+    while let Some((p, result)) = measured.next().await {
+        match result {
+            Ok(waste) => {
+                log::debug!(
+                    "{}-{}: {} of {} bytes are waste",
+                    p.krate.name,
+                    p.latest.semver,
+                    waste.waste_bytes,
+                    waste.total_bytes
+                );
+                store.save(p, waste)?
+            }
+            // not stored, so the next run tries again
+            Err(err) => {
+                failed += 1;
+                log::warn!("{}-{}: {err}", p.krate.name, p.latest.semver)
+            }
+        }
+    }
+    log::info!("measured {}, failed {failed}", pending.len() - failed);
+    Ok(())
+}
+
+async fn measure(client: &Client, name: &str, version: &str) -> Result<Waste> {
+    let crate_file = client.crate_file(name, version).await?;
+    let (name, version) = (name.to_owned(), version.to_owned());
+    // cpu work, which would hold up the downloads running on this thread
+    tokio::task::spawn_blocking(move || waste_of_crate_file(&name, &version, crate_file)).await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waste_db::fixtures::{krate, package, version};
+    use crate::waste_db::store::testing::Row;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    async fn mock_client() -> (MockServer, Client) {
+        let server = MockServer::start().await;
+        let millisecond = std::time::Duration::from_millis(1);
+        let config = Config {
+            base_url: server.uri().parse().unwrap(),
+            chunk_read_timeout: millisecond * 50,
+            retry_delay: millisecond..=millisecond,
+            ..Config::default()
+        };
+        let client = Client::new("criner-test", config).unwrap();
+        (server, client)
+    }
+
+    /// Serves `package()` for this crate version, and expects it to be downloaded `times` times.
+    async fn serve(server: &MockServer, name: &str, version: &str, times: u64) {
+        Mock::given(method("GET"))
+            .and(path(format!("/crates/{name}/{name}-{version}.crate")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(package()))
+            .expect(times)
+            .mount(server)
+            .await;
+    }
+
+    #[tokio::test]
+    async fn the_latest_version_of_each_crate_is_downloaded_measured_and_stored() {
+        let (server, client) = mock_client().await;
+        serve(&server, "a", "1.1.0", 1).await;
+        serve(&server, "unknown", "1.0.0", 1).await;
+        let out = Store::in_memory();
+        let crates = [
+            krate(
+                "a",
+                vec![version("1.0.0", false, Some(10)), version("1.1.0", false, Some(5))],
+            ),
+            krate("gone", vec![version("1.0.0", true, Some(1))]),
+            krate("unknown", vec![version("1.0.0", false, None)]),
+        ];
+
+        compute(&out, &crates, None, &client).await.unwrap();
+
+        assert_eq!(
+            out.rows(),
+            [
+                Row {
+                    name: "a".into(),
+                    latest_version: "1.1.0".into(),
+                    downloads_per_month: Some(15),
+                    waste_bytes: 23
+                },
+                Row {
+                    name: "unknown".into(),
+                    latest_version: "1.0.0".into(),
+                    downloads_per_month: None,
+                    waste_bytes: 23
+                },
+            ],
+            "downloads are summed over versions, and unknown if any is"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resumed_run_only_downloads_what_changed() {
+        let (server, client) = mock_client().await;
+        serve(&server, "a", "1.0.0", 1).await;
+        serve(&server, "a", "2.0.0", 1).await;
+        let out = Store::in_memory();
+        let mut crates = vec![krate("a", vec![version("1.0.0", false, Some(1))])];
+
+        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, &client).await.unwrap();
+        crates[0].versions.push(version("2.0.0", false, Some(1)));
+        compute(&out, &crates, None, &client).await.unwrap();
+
+        assert_eq!(out.rows()[0].latest_version, "2.0.0");
+    }
+
+    #[tokio::test]
+    async fn a_download_that_keeps_failing_stores_nothing_and_is_tried_again_next_run() {
+        let (server, client) = mock_client().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+        let out = Store::in_memory();
+        let crates = [krate("a", vec![version("1.0.0", false, Some(1))])];
+
+        compute(&out, &crates, None, &client).await.unwrap();
+        assert!(out.rows().is_empty());
+
+        server.reset().await;
+        serve(&server, "a", "1.0.0", 1).await;
+        compute(&out, &crates, None, &client).await.unwrap();
+        assert_eq!(out.rows().len(), 1);
+    }
+}

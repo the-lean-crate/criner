@@ -14,6 +14,7 @@ doctest = false
 
 [dependencies]
 thiserror = "2.0.20"
+futures-util = { version = "0.3.32", default-features = false, features = ["io", "sink"]}
 prodash = { version = "31.0.0", default-features = false, features = ["progress-tree"] }
 rmp-serde = "1.3.1"
 serde_derive = "1.0.228"
@@ -25,7 +26,7 @@ tar = "0.4.46"
 flate2 = "1.1.11"
 bytesize = "2.4.0"
 rmpv = "1.3.1"
-rusqlite = { version = "0.43.0", features = ["bundled", "unlock_notify"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "unlock_notify", "fallible_uint"] }
 parking_lot = "0.13.0"
 semver = "1.0.28"
 # for properly shutting down the GUI when SIGTERM is sent directly
@@ -40,7 +41,10 @@ serde_json = "1.0.150"
 reqwest-middleware = "0.5.2"
 reqwest-retry = "0.9.1"
 async-trait = "0.1.89"
-tokio = { version = "1.29", default-features = false, features = ["io-util", "time"] }
+tokio = { version = "1.29", default-features = false, features = ["io-util", "rt-multi-thread", "time"] }
+rusqlite_migration = "2.9.0"
+globset = "0.4.18"
+criner-waste-report = { version = "^0.1.6", path = "../criner-waste-report" }
 
 [dev-dependencies]
 rstest = { version = "0.29.1", default-features = false }

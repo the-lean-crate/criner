@@ -3,10 +3,19 @@ pub mod error;
 pub use args::*;
 
 pub fn run_blocking(args: Args) -> criner::error::Result<()> {
-    match args.sub.unwrap_or_default() {
-        SubCommands::Mine => {
-            eprintln!("criner mine does nothing for now, as it is being rebuilt");
-            Ok(())
-        }
+    match args.sub {
+        SubCommands::Mine {
+            db_path,
+            output,
+            db_dump,
+            limit,
+            contact,
+        } => criner::waste_db::run(criner::waste_db::Options {
+            db_path,
+            output,
+            db_dump,
+            limit,
+            contact,
+        }),
     }
 }
