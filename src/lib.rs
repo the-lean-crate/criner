@@ -8,10 +8,6 @@ pub fn run_blocking(args: Args) -> criner::error::Result<()> {
     use SubCommands::*;
     let cmd = args.sub.unwrap_or_default();
     match cmd {
-        Export {
-            input_db_path,
-            export_db_path,
-        } => criner::export::run_blocking(input_db_path, export_db_path),
         Mine {
             repository,
             db_path,
