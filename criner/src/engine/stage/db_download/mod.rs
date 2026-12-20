@@ -111,7 +111,7 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
         versions_by_crate_id,
         crate_downloads,
         progress.add_child("crates"),
-    );
+    )?;
 
     Ok(crates)
 }

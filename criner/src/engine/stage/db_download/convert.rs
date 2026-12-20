@@ -1,5 +1,5 @@
 use super::csv_model;
-use crate::{model::db_dump, utils::parse_semver};
+use crate::{Error, Result, model::db_dump, utils::parse_semver};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
@@ -232,31 +232,35 @@ pub fn into_versions_by_crate_id(
 #[expect(clippy::too_many_arguments)]
 pub fn into_crates(
     crates: Vec<csv_model::Crate>,
-    mut keywords_by_id: BTreeMap<csv_model::Id, csv_model::Keyword>,
+    keywords_by_id: BTreeMap<csv_model::Id, csv_model::Keyword>,
     crates_keywords: Vec<csv_model::CratesKeyword>,
-    mut categories_by_id: BTreeMap<csv_model::Id, csv_model::Category>,
+    categories_by_id: BTreeMap<csv_model::Id, csv_model::Category>,
     crates_categories: Vec<csv_model::CratesCategory>,
     actors_by_id: BTreeMap<(db_dump::Id, db_dump::ActorKind), db_dump::Actor>,
     crate_owners: Vec<csv_model::CrateOwner>,
     mut versions_by_crate_id: BTreeMap<db_dump::Id, Vec<db_dump::CrateVersion>>,
     downloads_by_crate_id: BTreeMap<csv_model::Id, u64>,
     mut progress: prodash::tree::Item,
-) -> Vec<db_dump::Crate> {
+) -> Result<Vec<db_dump::Crate>> {
     let mut crate_by_id = BTreeMap::new();
     progress.init(Some(crates.len()), Some("crates converted".into()));
     for krate in crates.into_iter() {
         progress.inc();
         let crate_id = krate.id;
         let mut krate: db_dump::Crate = krate.into();
-        let mut versions: Vec<_> = std::mem::take(match versions_by_crate_id.get_mut(&crate_id) {
+        let versions: Vec<_> = std::mem::take(match versions_by_crate_id.get_mut(&crate_id) {
             Some(val) => val,
             None => {
                 progress.fail(format!("Skipped crate {} without any version", crate_id));
                 continue;
             }
         });
-        versions.sort_by_key(|v| parse_semver(&v.semver));
-        krate.versions = versions;
+        let mut versions = versions
+            .into_iter()
+            .map(|v| Ok((parse_semver(&v.semver)?, v)))
+            .collect::<Result<Vec<_>>>()?;
+        versions.sort_by(|(a, _), (b, _)| a.cmp(b));
+        krate.versions = versions.into_iter().map(|(_, v)| v).collect();
         krate.downloads = downloads_by_crate_id.get(&crate_id).copied().unwrap_or(0);
         crate_by_id.insert(crate_id, krate);
     }
@@ -277,8 +281,8 @@ pub fn into_crates(
         .keywords
         .push(
             keywords_by_id
-                .get_mut(&keyword_id)
-                .expect("keyword for id")
+                .get(&keyword_id)
+                .ok_or(Error::UnknownKeyword(keyword_id))?
                 .to_owned()
                 .into(),
         )
@@ -296,8 +300,8 @@ pub fn into_crates(
         .categories
         .push(
             categories_by_id
-                .get_mut(&category_id)
-                .expect("category for id")
+                .get(&category_id)
+                .ok_or(Error::UnknownCategory(category_id))?
                 .to_owned()
                 .into(),
         )
@@ -332,5 +336,5 @@ pub fn into_crates(
 
     progress.done(format!("assigned {} owners", crate_owners_len));
 
-    crate_by_id.into_values().collect()
+    Ok(crate_by_id.into_values().collect())
 }
