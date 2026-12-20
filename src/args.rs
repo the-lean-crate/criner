@@ -116,22 +116,6 @@ pub enum SubCommands {
         #[clap(default_value = "criner.db")]
         db_path: PathBuf,
     },
-    /// Export all Criner data into a format friendly for exploration via SQL, best viewed with https://sqlitebrowser.org
-    ///
-    /// Criner stores binary blobs internally and migrates them on the fly, which is optimized for raw performance.
-    /// It's also impractical for exploring the data by hand, so the exported data will explode all types into
-    /// tables with each column being a field. Foreign key relations are set accordingly to allow joins.
-    /// Use this to get an overview of what's available, and possibly contribute a report generator which implements
-    /// a query using raw data and writes it into reports.
-    #[clap(display_order = 1)]
-    #[clap(disable_version_flag(true))]
-    Export {
-        /// The path to the source database in sqlite format
-        input_db_path: PathBuf,
-
-        /// Path to which to write the exported data. If it exists the operation will fail.
-        export_db_path: PathBuf,
-    },
 }
 
 impl Default for SubCommands {
