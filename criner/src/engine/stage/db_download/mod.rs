@@ -1,9 +1,6 @@
 use crate::model::db_dump;
-use crate::{
-    Error, Result, engine::work, persistence::Db, persistence::TableAccess, persistence::new_key_value_insertion,
-};
+use crate::{Result, persistence::Db, persistence::new_key_value_insertion};
 use bytesize::ByteSize;
-use futures_util::FutureExt;
 use rusqlite::TransactionBehavior;
 use rusqlite::params;
 use std::{fs::File, io::BufReader, path::PathBuf};
@@ -35,7 +32,7 @@ fn store(db: Db, crates: Vec<db_dump::Crate>, mut progress: prodash::tree::Item)
     Ok(())
 }
 
-fn extract_and_ingest(db: Db, progress: prodash::tree::Item, db_file_path: PathBuf) -> Result<()> {
+pub(crate) fn extract_and_ingest(db: Db, progress: prodash::tree::Item, db_file_path: PathBuf) -> Result<()> {
     let archive = flate2::read::GzDecoder::new(BufReader::new(File::open(&db_file_path)?));
     let mut progress = progress;
     let crates = read_dump(archive, &mut progress)?;
@@ -117,111 +114,6 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
     );
 
     Ok(crates)
-}
-
-fn cleanup(db_file_path: PathBuf, mut progress: prodash::tree::Item) -> Result<()> {
-    let glob_pattern = db_file_path
-        .parent()
-        .expect("parent directory for db dump")
-        .join("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*")
-        .with_extension(db_file_path.extension().expect("file extension"));
-    let pattern = glob::Pattern::new(glob_pattern.to_str().expect("db dump path is valid utf8 string"))?;
-    if !pattern.matches_path(&db_file_path) {
-        return Err(crate::Error::Message(format!(
-            "BUG: Pattern {} did not match the original database path '{}'",
-            pattern,
-            db_file_path.display()
-        )));
-    }
-
-    for file in glob::glob(pattern.as_str())? {
-        let file = file?;
-        if file != db_file_path {
-            std::fs::remove_file(&file)?;
-            progress.done(format!("Deleted old db-dump at '{}'", file.display()));
-        }
-    }
-    Ok(())
-}
-
-pub async fn schedule(
-    db: Db,
-    assets_dir: PathBuf,
-    mut progress: prodash::tree::Item,
-    startup_time: std::time::SystemTime,
-) -> Result<()> {
-    let (tx_result, rx_result) = async_channel::bounded(1);
-    let tx_io = {
-        let (tx_io, rx) = async_channel::bounded(1);
-        let max_retries_on_timeout = 80;
-        crate::spawn(
-            work::generic::processor(
-                db.clone(),
-                progress.add_child("↓ IDLE"),
-                rx,
-                work::iobound::Agent::new(&db, tx_result, {
-                    move |_, _, output_file_path| Some(output_file_path.to_path_buf())
-                })?,
-                max_retries_on_timeout,
-            )
-            .map(|r| {
-                if let Err(e) = r {
-                    log::warn!("db download: iobound processor failed: {}", e);
-                }
-            }),
-        )
-        .detach();
-        tx_io
-    };
-
-    let today_yyyy_mm_dd = time::OffsetDateTime::now_local()
-        .unwrap_or_else(|_| time::OffsetDateTime::now_utc())
-        .format(&time::macros::format_description!("[year]-[month]-[day]"))
-        .expect("formattable");
-    let file_suffix = "db-dump.tar.gz";
-    let task_key = format!(
-        "{}{}{}",
-        "crates-io-db-dump",
-        crate::persistence::KEY_SEP_CHAR,
-        today_yyyy_mm_dd
-    );
-
-    let db_file_path = assets_dir
-        .join("crates-io-db")
-        .join(format!("{}-{}", today_yyyy_mm_dd, file_suffix));
-    let tasks = db.open_tasks()?;
-    if tasks
-        .get(&task_key)?
-        .map(|t| t.can_be_started(startup_time) || t.state.is_complete()) // always allow the extractor to run - must be idempotent
-        .unwrap_or(true)
-    {
-        tx_io
-            .send(work::iobound::DownloadRequest {
-                output_file_path: db_file_path.clone(),
-                progress_name: "db dump".to_string(),
-                task_key,
-                crate_name_and_version: None,
-                kind: "tar.gz",
-                url: "https://static.crates.io/db-dump.tar.gz".to_string(),
-            })
-            .await
-            .map_err(Error::send_msg("Download Request"))?;
-        drop(tx_io);
-        if let Ok(db_file_path) = rx_result.recv().await {
-            blocking::unblock({
-                let progress = progress.add_child("ingest");
-                move || extract_and_ingest(db, progress, db_file_path)
-            })
-            .await
-            .map_err(|err| {
-                progress.fail(format!("ingestion failed: {}", err));
-                err
-            })?;
-        }
-    }
-
-    blocking::unblock(move || cleanup(db_file_path, progress.add_child("removing old db-dumps"))).await?;
-    Ok(())
 }
 
 #[cfg(test)]
