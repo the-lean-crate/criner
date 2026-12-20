@@ -12,10 +12,6 @@ include = ["src/**/*", "LICENSE.md", "README.md", "CHANGELOG.md", "!**/test/**/*
 [lib]
 doctest = false
 
-[features]
-default = ["html"]
-html = ["horrorshow", "bytesize", "semver", "humantime"]
-
 # needed by serde_derive's generated impls, never referenced directly
 [package.metadata.cargo-shear]
 ignored = ["serde"]
@@ -28,12 +24,6 @@ globset = "0.4.18"
 ignore = "0.4"
 regex = "1.12.4"
 log = "0.4.32"
-
-# for html
-horrorshow = { version = "0.8.9", optional = true }
-bytesize = { version = "2.4.0", optional = true }
-semver = { version = "1.0.28", optional = true }
-humantime = { version = "2.3.0", optional = true }
 
 [dev-dependencies]
 rmp-serde = "1.3.1"

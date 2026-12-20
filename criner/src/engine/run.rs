@@ -18,12 +18,6 @@ pub struct StageRunSettings {
     pub at_most: Option<usize>,
 }
 
-/// Like `StageRunSettings`, but also provides a glob pattern
-pub struct GlobStageRunSettings {
-    pub glob: Option<String>,
-    pub run: StageRunSettings,
-}
-
 #[expect(clippy::too_many_arguments)]
 /// Runs the statistics and mining engine.
 /// May run for a long time unless a deadline is specified.
@@ -36,12 +30,9 @@ pub async fn non_blocking(
     progress: Arc<prodash::tree::Root>,
     io_bound_processors: u32,
     cpu_bound_processors: u32,
-    cpu_o_bound_processors: u32,
-    interrupt_control: InterruptControlEvents,
     db_download: bool,
     fetch_settings: StageRunSettings,
     process_settings: StageRunSettings,
-    report_settings: GlobStageRunSettings,
     download_crates_io_database_every_24_hours_starting_at: Option<time::Time>,
     assets_dir: PathBuf,
 ) -> Result<()> {
@@ -122,63 +113,11 @@ pub async fn non_blocking(
         },
     ));
 
-    let stage = report_settings;
-    let report_handle = crate::spawn(repeat_every_s(
-        stage.run.every.as_secs() as usize,
-        {
-            let p = progress.clone();
-            move || p.add_child("Reporting Timer")
-        },
-        deadline,
-        stage.run.at_most,
-        {
-            move || {
-                let progress = progress.clone();
-                let db = db.clone();
-                let assets_dir = assets_dir.clone();
-                let glob = stage.glob.clone();
-                let interrupt_control = interrupt_control.clone();
-                async move {
-                    let ctrl = interrupt_control;
-                    ctrl.send(Interruptible::Deferred).await.ok(); // there might be no TUI
-                    let res = stage::report::generate(
-                        db.clone(),
-                        progress.add_child("Reports"),
-                        assets_dir.clone(),
-                        glob.clone(),
-                        deadline,
-                        cpu_o_bound_processors,
-                    )
-                    .await;
-                    ctrl.send(Interruptible::Instantly).await.ok(); // there might be no TUI
-                    res
-                }
-            }
-        },
-    ));
-
     fetch_handle.await?;
     if let Some(handle) = db_download_handle {
         handle.await?
     };
-    report_handle.await?;
     processing_handle.await
-}
-
-pub enum Interruptible {
-    Instantly,
-    Deferred,
-}
-
-pub type InterruptControlEvents = async_channel::Sender<Interruptible>;
-
-impl From<Interruptible> for prodash::render::tui::Event {
-    fn from(v: Interruptible) -> Self {
-        match v {
-            Interruptible::Instantly => Event::SetInterruptMode(prodash::render::tui::Interrupt::Instantly),
-            Interruptible::Deferred => Event::SetInterruptMode(prodash::render::tui::Interrupt::Deferred),
-        }
-    }
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -189,11 +128,9 @@ pub fn blocking(
     deadline: Option<SystemTime>,
     io_bound_processors: u32,
     cpu_bound_processors: u32,
-    cpu_o_bound_processors: u32,
     db_download: bool,
     fetch_settings: StageRunSettings,
     process_settings: StageRunSettings,
-    report_settings: GlobStageRunSettings,
     download_crates_io_database_every_24_hours_starting_at: Option<time::Time>,
     root: Arc<prodash::tree::Root>,
     gui: Option<prodash::render::tui::Options>,
@@ -202,7 +139,6 @@ pub fn blocking(
     let assets_dir = db.as_ref().join("assets");
     let db = Db::open(db)?;
     std::fs::create_dir_all(&assets_dir)?;
-    let (interrupt_control_sink, interrupt_control_stream) = async_channel::bounded::<Interruptible>(1);
 
     // dropping the work handle will stop (non-blocking) futures
     let work_handle = non_blocking(
@@ -212,12 +148,9 @@ pub fn blocking(
         root.clone(),
         io_bound_processors,
         cpu_bound_processors,
-        cpu_o_bound_processors,
-        interrupt_control_sink,
         db_download,
         fetch_settings,
         process_settings,
-        report_settings,
         download_crates_io_database_every_24_hours_starting_at,
         assets_dir,
     );
@@ -228,11 +161,7 @@ pub fn blocking(
                 std::io::stdout(),
                 Arc::downgrade(&root),
                 gui_options,
-                futures_util::stream::select(
-                    context_stream(db.clone(), start_of_computation),
-                    interrupt_control_stream.map(Event::from),
-                )
-                .boxed(),
+                context_stream(db.clone(), start_of_computation).boxed(),
             )?);
 
             let either = futures_lite::future::block_on(futures_util::future::select(
@@ -250,7 +179,6 @@ pub fn blocking(
             }
         }
         None => {
-            drop(interrupt_control_stream);
             let work_result = futures_lite::future::block_on(handle_ctrl_c_and_sigterm(work_handle.boxed_local()));
             if let Err(e) = work_result {
                 warn!("work processor failed: {}", e);

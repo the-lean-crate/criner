@@ -1,8 +1,6 @@
 #![deny(unsafe_code)]
 
 mod glob;
-#[cfg(feature = "html")]
-pub mod html;
 mod include;
 pub mod result;
 

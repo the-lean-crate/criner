@@ -1,4 +1,4 @@
-pub use crate::engine::report::waste::TarHeader;
+pub use criner_waste_report::TarHeader;
 use serde_derive::{Deserialize, Serialize};
 use std::convert::TryFrom;
 use std::{collections::HashMap, ops::Add, time::Duration, time::SystemTime};
@@ -178,13 +178,6 @@ pub struct CrateVersion {
     /// All crate dependencies
     #[serde(rename = "deps")]
     pub dependencies: Vec<Dependency>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
-#[expect(dead_code)]
-pub enum ReportResult {
-    Done,
-    NotStarted,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
