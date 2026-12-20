@@ -9,10 +9,6 @@ repository = "https://github.com/the-lean-crate/criner"
 readme = "README.md"
 include = ["src/**/*", "LICENSE.md", "README.md", "!**/*_test/*"]
 
-[features]
-default = []
-migration = ["jwalk"]
-
 [lib]
 doctest = false
 
@@ -35,7 +31,6 @@ humantime = "2.3.0"
 log = "0.4.32"
 reqwest = { version = "0.13.4", features = ["gzip"] }
 http = { version = "1.4.2", default-features = false }
-jwalk = { version = "0.8.1", optional = true }
 tar = "0.4.46"
 flate2 = "1.1.11"
 bytesize = "2.4.0"

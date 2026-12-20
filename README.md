@@ -212,12 +212,3 @@ Some of the columns are of type `JSON`, whose properties can be used in queries 
 
 Possible improvements are along export performance - it could probably be parallel and incremental - and along not having to mine yourself for an initial database state.
 Criner could upload its database once a day to an S3 bucket for instance - it's about 800MB gzipped.
-
-# Operating Manual
-
-## How to run migrations
-
-As migrations are currently special purpose programs that may eat laundry for breakfast, they cannot be executed by accident.
-```
-RUST_LOG=info cargo run --features migration  --  migrate
-```

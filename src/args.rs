@@ -132,10 +132,6 @@ pub enum SubCommands {
         /// Path to which to write the exported data. If it exists the operation will fail.
         export_db_path: PathBuf,
     },
-    #[cfg(feature = "migration")]
-    /// A special purpose command only to be executed in special circumstances
-    #[clap(display_order = 9)]
-    Migrate,
 }
 
 impl Default for SubCommands {
