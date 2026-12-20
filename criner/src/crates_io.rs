@@ -3,12 +3,13 @@
 
 use crate::Error;
 use crate::Result;
-use reqwest::header::{ETAG, IF_RANGE, RANGE};
+use futures_util::future::BoxFuture;
+use reqwest::header::{ETAG, HeaderMap, IF_RANGE, RANGE, RETRY_AFTER};
 use reqwest::{StatusCode, Url};
-use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
+use reqwest_middleware::{ClientBuilder, ClientWithMiddleware, Next};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use std::ops::RangeInclusive;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 pub struct Config {
@@ -39,6 +40,39 @@ pub struct CratesIo {
     retries: u32,
 }
 
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+/// Waits as long as a rate limit says before handing on its response, which the retries then see.
+fn wait_as_told<'a>(
+    request: reqwest::Request,
+    extensions: &'a mut http::Extensions,
+    next: Next<'a>,
+) -> BoxFuture<'a, reqwest_middleware::Result<reqwest::Response>> {
+    Box::pin(async move {
+        let response = next.run(request, extensions).await?;
+        if matches!(
+            response.status(),
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+        ) && let Some(wait) = retry_after(response.headers())
+        {
+            tokio::time::sleep(wait.min(MAX_RETRY_AFTER)).await;
+        }
+        Ok(response)
+    })
+}
+
+/// Either a number of seconds or the date from which to try again.
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let value = headers.get(RETRY_AFTER)?.to_str().ok()?;
+    match value.parse() {
+        Ok(seconds) => Some(Duration::from_secs(seconds)),
+        Err(_) => httpdate::parse_http_date(value)
+            .ok()?
+            .duration_since(SystemTime::now())
+            .ok(),
+    }
+}
+
 impl CratesIo {
     /// `contact` is how crates.io can reach whoever runs this, like an email.
     pub fn new(contact: &str, config: Config) -> Result<Self> {
@@ -61,6 +95,7 @@ impl CratesIo {
                     .build()?,
             )
             .with(RetryTransientMiddleware::new_with_policy(retries))
+            .with(wait_as_told)
             .build(),
             base_url: config.base_url,
             retries: config.retries,
@@ -251,5 +286,42 @@ mod tests {
         let result = crates_io_at(url).await.db_dump(&mut Vec::new()).await;
 
         assert!(result.is_err());
+    }
+
+    #[rstest]
+    #[case::seconds("7", Some(Duration::from_secs(7)))]
+    #[case::nonsense("soon", None)]
+    #[case::a_date_that_passed("Wed, 21 Oct 2015 07:28:00 GMT", None)]
+    fn the_wait_is_read_from_retry_after(#[case] value: &str, #[case] expected: Option<Duration>) {
+        let headers = HeaderMap::from_iter([(RETRY_AFTER, value.parse().unwrap())]);
+        assert_eq!(retry_after(&headers), expected);
+    }
+
+    #[test]
+    fn a_date_to_try_again_from_is_a_wait_until_then() {
+        let in_a_minute = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(60));
+        let headers = HeaderMap::from_iter([(RETRY_AFTER, in_a_minute.parse().unwrap())]);
+        let wait = retry_after(&headers).unwrap();
+        assert!(
+            wait > Duration::from_secs(58) && wait <= Duration::from_secs(60),
+            "{wait:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_that_says_how_long_to_wait_is_obeyed() {
+        let (server, crates_io) = crates_io().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "1"))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        answer(&server, ResponseTemplate::new(200).set_body_bytes("the crate"), 1).await;
+
+        let start = std::time::Instant::now();
+        crates_io.crate_file("foo", "1.0.0").await.unwrap();
+
+        assert!(start.elapsed() >= Duration::from_secs(1), "{:?}", start.elapsed());
     }
 }

@@ -611,6 +611,7 @@ dependencies = [
  "hex",
  "horrorshow",
  "http",
+ "httpdate",
  "humantime",
  "jiff 1.1.1",
  "log",
