@@ -3,10 +3,10 @@
 
 use crate::Error;
 use crate::Result;
-use futures_util::future::BoxFuture;
+use http::Extensions;
 use reqwest::header::{ETAG, HeaderMap, IF_RANGE, RANGE, RETRY_AFTER};
-use reqwest::{StatusCode, Url};
-use reqwest_middleware::{ClientBuilder, ClientWithMiddleware, Next};
+use reqwest::{Request, Response, StatusCode, Url};
+use reqwest_middleware::{ClientBuilder, ClientWithMiddleware, Middleware, Next};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
@@ -18,9 +18,9 @@ pub struct Config {
     pub chunk_read_timeout: Duration,
     pub retries: u32,
     pub retry_delay: RangeInclusive<Duration>,
+    pub backoff_base: u32,
+    pub max_retry_after: Duration,
 }
-
-const BACKOFF_BASE: u32 = 5; // 1s, 5s, then 15s at most between 3 retries
 
 impl Default for Config {
     fn default() -> Self {
@@ -30,6 +30,8 @@ impl Default for Config {
             chunk_read_timeout: Duration::from_secs(30),
             retries: 3,
             retry_delay: Duration::from_secs(1)..=Duration::from_secs(15),
+            backoff_base: 5,
+            max_retry_after: Duration::from_secs(60),
         }
     }
 }
@@ -40,25 +42,55 @@ pub struct CratesIo {
     retries: u32,
 }
 
-const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+struct LogAttempts;
 
-/// Waits as long as a rate limit says before handing on its response, which the retries then see.
-fn wait_as_told<'a>(
-    request: reqwest::Request,
-    extensions: &'a mut http::Extensions,
-    next: Next<'a>,
-) -> BoxFuture<'a, reqwest_middleware::Result<reqwest::Response>> {
-    Box::pin(async move {
+#[async_trait::async_trait]
+impl Middleware for LogAttempts {
+    async fn handle(
+        &self,
+        request: Request,
+        extensions: &mut Extensions,
+        next: Next<'_>,
+    ) -> reqwest_middleware::Result<Response> {
+        let response = next
+            .run(request, extensions)
+            .await
+            .inspect_err(|err| log::warn!("{err}, may be tried again"))?;
+        let (url, status) = (response.url(), response.status());
+        if status.is_success() {
+            log::trace!("{url}: {status}");
+        } else if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+            log::warn!("{url}: {status}, may be tried again");
+        } else {
+            log::debug!("{url}: {status}");
+        }
+        Ok(response)
+    }
+}
+
+struct RetryAfter {
+    most: Duration,
+}
+
+#[async_trait::async_trait]
+impl Middleware for RetryAfter {
+    async fn handle(
+        &self,
+        request: Request,
+        extensions: &mut Extensions,
+        next: Next<'_>,
+    ) -> reqwest_middleware::Result<Response> {
         let response = next.run(request, extensions).await?;
         if matches!(
             response.status(),
             StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
         ) && let Some(wait) = retry_after(response.headers())
         {
-            tokio::time::sleep(wait.min(MAX_RETRY_AFTER)).await;
+            log::info!("{}: asked to wait {wait:?}", response.url());
+            tokio::time::sleep(wait.min(self.most)).await;
         }
         Ok(response)
-    })
+    }
 }
 
 /// Either a number of seconds or the date from which to try again.
@@ -83,7 +115,7 @@ impl CratesIo {
         );
         let retries = ExponentialBackoff::builder()
             .retry_bounds(*config.retry_delay.start(), *config.retry_delay.end())
-            .base(BACKOFF_BASE)
+            .base(config.backoff_base)
             .build_with_max_retries(config.retries);
         Ok(CratesIo {
             client: ClientBuilder::new(
@@ -95,7 +127,10 @@ impl CratesIo {
                     .build()?,
             )
             .with(RetryTransientMiddleware::new_with_policy(retries))
-            .with(wait_as_told)
+            .with(LogAttempts)
+            .with(RetryAfter {
+                most: config.max_retry_after,
+            })
             .build(),
             base_url: config.base_url,
             retries: config.retries,
@@ -110,6 +145,7 @@ impl CratesIo {
     /// A download that breaks off partway continues from the byte it reached, up to `retries` times.
     pub async fn db_dump(&self, mut to: impl AsyncWrite + Unpin) -> Result<()> {
         let url = self.url("db-dump.tar.gz");
+        log::info!("downloading {url}");
         let (mut written, mut etag, mut resumes) = (0_u64, None, 0);
         loop {
             let mut request = self.client.get(url.clone());
@@ -132,10 +168,14 @@ impl CratesIo {
                     Ok(Some(chunk)) => {
                         to.write_all(&chunk).await?;
                         written += chunk.len() as u64;
+                        log::trace!("{url}: {} bytes more, {written} in total", chunk.len());
                     }
                     Ok(None) => return Ok(()),
                     Err(err) if resumes == self.retries => return Err(err.into()),
-                    Err(_) => break,
+                    Err(err) => {
+                        log::warn!("{url}: broke off after {written} bytes: {err}, continuing from there");
+                        break;
+                    }
                 }
             }
             resumes += 1;
@@ -161,6 +201,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const RETRIES: u32 = 3;
+    const MOST_ALLOWED_TO_WAIT: Duration = Duration::from_millis(200);
 
     async fn crates_io() -> (MockServer, CratesIo) {
         let server = MockServer::start().await;
@@ -171,6 +212,8 @@ mod tests {
             chunk_read_timeout: millisecond * 50,
             retries: RETRIES,
             retry_delay: millisecond..=millisecond,
+            max_retry_after: MOST_ALLOWED_TO_WAIT,
+            ..Config::default()
         };
         (server, CratesIo::new("me@example.com", config).unwrap())
     }
@@ -309,10 +352,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_rate_limit_that_says_how_long_to_wait_is_obeyed() {
+    async fn a_rate_limit_that_says_how_long_to_wait_is_obeyed_up_to_the_most_allowed() {
         let (server, crates_io) = crates_io().await;
         Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "1"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "3600"))
             .up_to_n_times(1)
             .with_priority(1)
             .mount(&server)
@@ -322,6 +365,6 @@ mod tests {
         let start = std::time::Instant::now();
         crates_io.crate_file("foo", "1.0.0").await.unwrap();
 
-        assert!(start.elapsed() >= Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(start.elapsed() >= MOST_ALLOWED_TO_WAIT, "{:?}", start.elapsed());
     }
 }
