@@ -10,7 +10,7 @@ sloc:
 fmt:
     cargo fmt --all -- --check
 
-# Lint
+# Run clippy
 clippy:
     cargo clippy
 
@@ -22,10 +22,13 @@ shear:
 test:
     cargo test --all
 
-# Everything CI runs, except the package size
-tests: fmt clippy shear test
+# Formatting, lints, unused dependencies and package sizes, needs cargo-shear and cargo-diet
+lint: fmt clippy shear diet
 
-# Check that the packages stay small, needs cargo-diet
+# Everything CI runs
+tests: lint test
+
+# Check that the packages stay small
 diet:
     cargo diet -n --package-size-limit 15KB
     cd criner && cargo diet -n --package-size-limit 20KB
