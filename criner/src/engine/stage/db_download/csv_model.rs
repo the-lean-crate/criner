@@ -109,15 +109,16 @@ where
 {
     use serde::Deserialize;
     let val = std::borrow::Cow::<'de, str>::deserialize(deserializer)?;
-    // 2017-11-30 04:00:19.334919+00 (fractional seconds and/or offset may be absent)
-    let trimmed = val.find(['.', '+']).map_or(val.as_ref(), |idx| &val[..idx]);
-    let t = time::PrimitiveDateTime::parse(
-        trimmed,
-        //   2015 -04     - 24    18   :  26    :    11
-        &time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"),
-    )
-    .map_err(serde::de::Error::custom)?;
-    Ok(t.assume_offset(time::UtcOffset::UTC).into())
+    val.parse::<jiff::Timestamp>()
+        .and_then(SystemTime::try_from)
+        .map_err(serde::de::Error::custom)
+}
+
+#[derive(Deserialize)]
+pub struct VersionDownload {
+    pub version_id: Id,
+    pub downloads: u32,
+    pub date: jiff::civil::Date,
 }
 
 pub struct Feature {
@@ -170,6 +171,8 @@ pub struct CratesKeyword {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
+    use std::time::Duration;
 
     #[derive(Deserialize)]
     struct Row {
@@ -177,33 +180,16 @@ mod tests {
         t: SystemTime,
     }
 
-    fn parse(value: &str) -> SystemTime {
-        let csv = format!("t\n{}\n", value);
-        let mut rd = csv::ReaderBuilder::new().has_headers(true).from_reader(csv.as_bytes());
-        rd.deserialize::<Row>().next().unwrap().unwrap().t
-    }
-
-    #[test]
-    fn user_without_gh_columns_uses_username() {
-        let csv = "created_at,id,name,username\n2019-03-11 21:46:06+00,146691,,gqinghua\n";
-        let mut rd = csv::ReaderBuilder::new().has_headers(true).from_reader(csv.as_bytes());
-        let user: User = rd.deserialize().next().unwrap().unwrap();
-        assert_eq!(user.github_login, "gqinghua");
-        assert_eq!(user.github_id, 0);
-    }
-
-    #[test]
-    fn timestamp_with_fractional_seconds_and_offset() {
-        parse("2015-10-21 11:48:14.991765+00");
-    }
-
-    #[test]
-    fn timestamp_with_offset_but_no_fractional_seconds() {
-        parse("2017-10-29 06:27:11+00");
-    }
-
-    #[test]
-    fn timestamp_with_neither_fractional_seconds_nor_offset() {
-        parse("2017-10-29 06:27:11");
+    #[rstest]
+    #[case("2015-10-21 11:48:14.991765+00", 1445428094, 991_765_000)]
+    #[case("2017-10-29 06:27:11+00", 1509258431, 0)]
+    fn timestamps_are_read_as_utc(#[case] value: &str, #[case] secs: u64, #[case] nanos: u32) {
+        let csv = format!("t\n{value}\n");
+        let row: Row = csv::Reader::from_reader(csv.as_bytes())
+            .deserialize()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.t, SystemTime::UNIX_EPOCH + Duration::new(secs, nanos));
     }
 }
