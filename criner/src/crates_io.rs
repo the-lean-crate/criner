@@ -36,7 +36,7 @@ impl Default for Config {
     }
 }
 
-pub struct CratesIo {
+pub struct Client {
     client: ClientWithMiddleware,
     base_url: Url,
     retries: u32,
@@ -105,7 +105,7 @@ fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     }
 }
 
-impl CratesIo {
+impl Client {
     /// `contact` is how crates.io can reach whoever runs this, like an email.
     pub fn new(contact: &str, config: Config) -> Result<Self> {
         let user_agent = format!(
@@ -117,7 +117,7 @@ impl CratesIo {
             .retry_bounds(*config.retry_delay.start(), *config.retry_delay.end())
             .base(config.backoff_base)
             .build_with_max_retries(config.retries);
-        Ok(CratesIo {
+        Ok(Client {
             client: ClientBuilder::new(
                 reqwest::Client::builder()
                     .user_agent(user_agent)
@@ -203,7 +203,7 @@ mod tests {
     const RETRIES: u32 = 3;
     const MOST_ALLOWED_TO_WAIT: Duration = Duration::from_millis(200);
 
-    async fn crates_io() -> (MockServer, CratesIo) {
+    async fn mock_client() -> (MockServer, Client) {
         let server = MockServer::start().await;
         let millisecond = Duration::from_millis(1);
         let config = Config {
@@ -215,7 +215,7 @@ mod tests {
             max_retry_after: MOST_ALLOWED_TO_WAIT,
             ..Config::default()
         };
-        (server, CratesIo::new("me@example.com", config).unwrap())
+        (server, Client::new("me@example.com", config).unwrap())
     }
 
     async fn answer(server: &MockServer, response: ResponseTemplate, calls: u64) {
@@ -228,7 +228,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_crate_is_fetched_by_its_route_and_the_requester_is_named() {
-        let (server, crates_io) = crates_io().await;
+        let (server, client) = mock_client().await;
         Mock::given(path("/crates/foo/foo-1.0.0.crate"))
             .and(header_regex("user-agent", r"^criner/.* contact: me@example\.com\)$"))
             .respond_with(ResponseTemplate::new(200).set_body_bytes("the crate"))
@@ -236,22 +236,22 @@ mod tests {
             .mount(&server)
             .await;
 
-        assert_eq!(crates_io.crate_file("foo", "1.0.0").await.unwrap(), b"the crate");
+        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap(), b"the crate");
     }
 
     #[tokio::test]
     async fn the_db_dump_is_written_out() {
-        let (server, crates_io) = crates_io().await;
+        let (server, client) = mock_client().await;
         answer(&server, ResponseTemplate::new(200).set_body_bytes("the dump"), 1).await;
 
         let mut written = Vec::new();
-        crates_io.db_dump(&mut written).await.unwrap();
+        client.db_dump(&mut written).await.unwrap();
         assert_eq!(written, b"the dump");
     }
 
     #[tokio::test]
     async fn a_rate_limit_is_waited_out() {
-        let (server, crates_io) = crates_io().await;
+        let (server, client) = mock_client().await;
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(429))
             .up_to_n_times(2)
@@ -261,7 +261,7 @@ mod tests {
             .await;
         answer(&server, ResponseTemplate::new(200).set_body_bytes("the crate"), 1).await;
 
-        assert_eq!(crates_io.crate_file("foo", "1.0.0").await.unwrap(), b"the crate");
+        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap(), b"the crate");
     }
 
     #[rstest]
@@ -270,10 +270,10 @@ mod tests {
     #[case::stalling(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)), RETRIES as u64 + 1)]
     #[tokio::test]
     async fn a_failed_request_is_retried_only_when_it_may_pass(#[case] response: ResponseTemplate, #[case] calls: u64) {
-        let (server, crates_io) = crates_io().await;
+        let (server, client) = mock_client().await;
         answer(&server, response, calls).await;
 
-        assert!(crates_io.crate_file("foo", "1.0.0").await.is_err());
+        assert!(client.crate_file("foo", "1.0.0").await.is_err());
     }
 
     /// Serves the dump cut off after "the ", then answers the request to continue with `second`.
@@ -299,14 +299,14 @@ mod tests {
         (url, task)
     }
 
-    async fn crates_io_at(base_url: Url) -> CratesIo {
+    async fn mock_client_at(base_url: Url) -> Client {
         let millisecond = Duration::from_millis(1);
         let config = Config {
             base_url,
             retry_delay: millisecond..=millisecond,
             ..Config::default()
         };
-        CratesIo::new("me@example.com", config).unwrap()
+        Client::new("me@example.com", config).unwrap()
     }
 
     #[tokio::test]
@@ -314,7 +314,7 @@ mod tests {
         let (url, server) = serve_a_cut_dump("HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\n\r\ndump").await;
         let mut written = Vec::new();
 
-        crates_io_at(url).await.db_dump(&mut written).await.unwrap();
+        mock_client_at(url).await.db_dump(&mut written).await.unwrap();
 
         assert_eq!(written, b"the dump");
         let request = server.await.unwrap();
@@ -326,7 +326,7 @@ mod tests {
     async fn a_server_that_cannot_continue_is_an_error_and_not_a_garbled_dump() {
         let (url, _server) = serve_a_cut_dump("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nthe dump").await;
 
-        let result = crates_io_at(url).await.db_dump(&mut Vec::new()).await;
+        let result = mock_client_at(url).await.db_dump(&mut Vec::new()).await;
 
         assert!(result.is_err());
     }
@@ -356,7 +356,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_rate_limit_that_says_how_long_to_wait_is_obeyed_up_to_the_most_allowed() {
-        let (server, crates_io) = crates_io().await;
+        let (server, client) = mock_client().await;
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "3600"))
             .up_to_n_times(1)
@@ -366,7 +366,7 @@ mod tests {
         answer(&server, ResponseTemplate::new(200).set_body_bytes("the crate"), 1).await;
 
         let start = std::time::Instant::now();
-        crates_io.crate_file("foo", "1.0.0").await.unwrap();
+        client.crate_file("foo", "1.0.0").await.unwrap();
 
         assert!(start.elapsed() >= MOST_ALLOWED_TO_WAIT, "{:?}", start.elapsed());
     }
