@@ -602,7 +602,6 @@ dependencies = [
  "globset",
  "hex",
  "http",
- "httpdate",
  "humantime",
  "jiff 1.1.1",
  "log",

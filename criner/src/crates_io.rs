@@ -9,7 +9,7 @@ use reqwest::{Request, Response, StatusCode, Url};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware, Middleware, Next};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use std::ops::RangeInclusive;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 pub struct Config {
@@ -98,10 +98,10 @@ fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?;
     match value.parse() {
         Ok(seconds) => Some(Duration::from_secs(seconds)),
-        Err(_) => httpdate::parse_http_date(value)
-            .ok()?
-            .duration_since(SystemTime::now())
-            .ok(),
+        Err(_) => {
+            let until = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
+            Duration::try_from(until.duration_since(jiff::Timestamp::now())).ok()
+        }
     }
 }
 
@@ -342,7 +342,10 @@ mod tests {
 
     #[test]
     fn a_date_to_try_again_from_is_a_wait_until_then() {
-        let in_a_minute = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(60));
+        let in_a_minute = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(60);
+        let in_a_minute = jiff::fmt::rfc2822::DateTimePrinter::new()
+            .timestamp_to_rfc9110_string(&in_a_minute)
+            .unwrap();
         let headers = HeaderMap::from_iter([(RETRY_AFTER, in_a_minute.parse().unwrap())]);
         let wait = retry_after(&headers).unwrap();
         assert!(
