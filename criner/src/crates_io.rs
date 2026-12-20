@@ -144,7 +144,7 @@ impl Client {
 
     /// A download that breaks off partway continues from the byte it reached, up to `retries` times.
     pub async fn db_dump(&self, mut to: impl AsyncWrite + Unpin) -> Result<()> {
-        let url = self.url("db-dump.tar.gz");
+        let url = self.url("db-dump.tar.gz")?;
         log::info!("downloading {url}");
         let (mut written, mut etag, mut resumes) = (0_u64, None, 0);
         loop {
@@ -182,14 +182,12 @@ impl Client {
         }
     }
 
-    fn url(&self, path: &str) -> Url {
-        self.base_url
-            .join(path)
-            .expect("a path that starts with a fixed name is relative")
+    fn url(&self, path: &str) -> Result<Url> {
+        self.base_url.join(path).map_err(|_| Error::Path(path.to_owned()))
     }
 
     async fn get(&self, path: &str) -> Result<reqwest::Response> {
-        Ok(self.client.get(self.url(path)).send().await?.error_for_status()?)
+        Ok(self.client.get(self.url(path)?).send().await?.error_for_status()?)
     }
 }
 
