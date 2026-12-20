@@ -35,7 +35,7 @@ fn store(db: Db, crates: Vec<db_dump::Crate>, mut progress: prodash::tree::Item)
     Ok(())
 }
 
-fn extract_and_ingest(db: Db, progress: prodash::tree::Item, db_file_path: PathBuf) -> Result<()> {
+pub(crate) fn extract_and_ingest(db: Db, progress: prodash::tree::Item, db_file_path: PathBuf) -> Result<()> {
     let archive = flate2::read::GzDecoder::new(BufReader::new(File::open(&db_file_path)?));
     let mut progress = progress;
     let crates = read_dump(archive, &mut progress)?;

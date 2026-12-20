@@ -8,6 +8,21 @@ pub fn run_blocking(args: Args) -> criner::error::Result<()> {
     use SubCommands::*;
     let cmd = args.sub.unwrap_or_default();
     match cmd {
+        WasteDb {
+            db_path,
+            output,
+            db_dump,
+            limit,
+            contact,
+        } => criner::waste_db::run_blocking(
+            criner::waste_db::Db::open(db_path)?,
+            &output,
+            criner::waste_db::Options {
+                db_dump,
+                limit,
+                contact,
+            },
+        ),
         Mine {
             repository,
             db_path,

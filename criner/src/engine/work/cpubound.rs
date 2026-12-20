@@ -107,6 +107,16 @@ fn extract_crate(
     standard_bin_path: &globset::GlobMatcher,
 ) -> Result<()> {
     use persistence::TableAccess;
+    let task_result = exploded_crate_from_file(downloaded_crate, progress, standard_bin_path)?;
+    results.insert(progress, key, &task_result)?;
+    Ok(())
+}
+
+pub(crate) fn exploded_crate_from_file(
+    downloaded_crate: PathBuf,
+    progress: &mut prodash::tree::Item,
+    standard_bin_path: &globset::GlobMatcher,
+) -> Result<model::TaskResult> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(File::open(
         downloaded_crate,
     )?)));
@@ -175,11 +185,8 @@ fn extract_crate(
         meta_count, file_count
     ));
 
-    let task_result = model::TaskResult::ExplodedCrate {
+    Ok(model::TaskResult::ExplodedCrate {
         entries_meta_data: meta_data,
         selected_entries: files,
-    };
-    results.insert(progress, key, &task_result)?;
-
-    Ok(())
+    })
 }

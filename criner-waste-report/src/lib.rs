@@ -1,6 +1,9 @@
 #![deny(unsafe_code)]
 
 mod glob;
+
+/// Identifies the report logic, so stored results can be recomputed when it changes.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg(feature = "html")]
 pub mod html;
 mod include;
