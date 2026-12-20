@@ -406,6 +406,7 @@ dependencies = [
  "log",
  "regex",
  "rmp-serde",
+ "rstest",
  "serde",
  "serde_derive",
  "toml",
