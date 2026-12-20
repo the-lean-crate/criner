@@ -8,8 +8,6 @@ pub fn run_blocking(args: Args) -> criner::error::Result<()> {
     use SubCommands::*;
     let cmd = args.sub.unwrap_or_default();
     match cmd {
-        #[cfg(feature = "migration")]
-        Migrate => criner::migration::migrate("./criner.db"),
         Export {
             input_db_path,
             export_db_path,

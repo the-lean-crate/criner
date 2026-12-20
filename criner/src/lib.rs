@@ -1,9 +1,6 @@
 #![allow(clippy::unneeded_field_pattern)]
 #![deny(unsafe_code)]
 
-#[cfg(feature = "migration")]
-pub mod migration;
-
 pub mod error;
 pub use error::{Error, Result};
 
