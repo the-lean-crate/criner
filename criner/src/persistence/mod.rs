@@ -45,7 +45,7 @@ impl Db {
 }
 
 fn sleeper(attempts: i32) -> bool {
-    log::warn!("SQLITE_BUSY, retrying after 50ms (attempt {})", attempts);
+    tracing::warn!("SQLITE_BUSY, retrying after 50ms (attempt {})", attempts);
     std::thread::sleep(std::time::Duration::from_millis(50));
     true
 }

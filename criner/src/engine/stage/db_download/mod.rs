@@ -16,6 +16,7 @@ fn store(db: Db, crates: Vec<db_dump::Crate>, mut progress: prodash::tree::Item)
     let now = std::time::SystemTime::now();
     let crates_len = crates.len();
     progress.init(Some(crates_len), Some("crates stored".into()));
+    tracing::info!("storing {crates_len} crates");
     let mut connection = db.open_connection_no_async_with_busy_wait()?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     {
@@ -61,6 +62,7 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
         if let Some(table) = Table::from_path(&path) {
             let done_msg = format!("extracted '{}' with size {}", path.display(), ByteSize(entry_size));
             tables.read(table, entry, progress)?;
+            tracing::info!("{done_msg}");
             progress.done(done_msg);
         }
     }
@@ -85,6 +87,7 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
     } = tables.complete()?;
 
     progress.init(Some(4), Some("conversion steps".into()));
+    tracing::info!("transforming actors, versions and crates");
     progress.set_name("transform actors");
     progress.set(1);
     let actors_by_id = convert::into_actors_by_id(users, teams, progress.add_child("actors"));

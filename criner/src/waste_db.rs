@@ -15,10 +15,17 @@ use futures_util::{StreamExt, stream};
 use plan::{Plan, plan};
 use std::path::PathBuf;
 use store::Store;
+use tracing::Instrument;
 use waste::{Waste, waste_of_crate_file};
 
 /// Crates downloaded at the same time.
 const CONCURRENCY: usize = 8;
+
+/// Crates between two progress lines.
+const PROGRESS_EVERY: usize = 1000;
+
+/// How much of the rate of the latest interval goes into the one that is shown.
+const SMOOTHING: f64 = 0.2;
 
 pub struct Options {
     /// The database the db-dump is ingested into and read from.
@@ -44,47 +51,61 @@ pub fn run(options: Options) -> Result<()> {
 
 async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>, client: &Client) -> Result<()> {
     let Plan { pending, current } = plan(crates, limit, &store.measured_versions()?)?;
-    log::info!(
+    tracing::info!(
         "{} crates to measure, {current} already measured at their latest version, of {} in the db-dump",
         pending.len(),
         crates.len()
     );
 
     let mut measured = stream::iter(&pending)
-        .map(|p| async move {
-            log::debug!("{}-{}: measuring", p.krate.name, p.latest.semver);
-            (p, measure(client, &p.krate.name, &p.latest.semver).await)
+        .map(|p| {
+            let span = tracing::info_span!("crate", name = %p.krate.name, version = %p.latest.semver);
+            async move {
+                tracing::debug!("measuring");
+                let result = measure(client, &p.krate.name, &p.latest.semver).await;
+                match &result {
+                    Ok(waste) => tracing::debug!(waste.waste_bytes, waste.total_bytes, "measured"),
+                    // not stored, so the next run tries again
+                    Err(err) => tracing::warn!("{err}"),
+                }
+                (p, result)
+            }
+            .instrument(span)
         })
         .buffer_unordered(CONCURRENCY);
+    let mut interval_started = std::time::Instant::now();
+    let mut per_second: Option<f64> = None;
     let mut failed = 0;
+    let mut done = 0;
     while let Some((p, result)) = measured.next().await {
         match result {
-            Ok(waste) => {
-                log::debug!(
-                    "{}-{}: {} of {} bytes are waste",
-                    p.krate.name,
-                    p.latest.semver,
-                    waste.waste_bytes,
-                    waste.total_bytes
-                );
-                store.save(p, waste)?
-            }
-            // not stored, so the next run tries again
-            Err(err) => {
-                failed += 1;
-                log::warn!("{}-{}: {err}", p.krate.name, p.latest.semver)
-            }
+            Ok(waste) => store.save(p, waste)?,
+            Err(_) => failed += 1,
+        }
+        done += 1;
+        if done % PROGRESS_EVERY == 0 {
+            let latest = PROGRESS_EVERY as f64 / interval_started.elapsed().as_secs_f64();
+            interval_started = std::time::Instant::now();
+            // a moving average, as crates get smaller the further down the downloads they are
+            let per_second = *per_second.insert(per_second.map_or(latest, |avg| avg + (latest - avg) * SMOOTHING));
+            let remaining = jiff::SignedDuration::from_secs(((pending.len() - done) as f64 / per_second) as i64);
+            tracing::info!(
+                "{done} of {} crates done, {failed} failed, {per_second:.0} a second, about {remaining:#} left",
+                pending.len(),
+            );
         }
     }
-    log::info!("measured {}, failed {failed}", pending.len() - failed);
+    tracing::info!("measured {}, failed {failed}", pending.len() - failed);
     Ok(())
 }
 
 async fn measure(client: &Client, name: &str, version: &str) -> Result<Waste> {
     let crate_file = client.crate_file(name, version).await?;
     let (name, version) = (name.to_owned(), version.to_owned());
+    // so what the cpu work logs is about this crate
+    let span = tracing::Span::current();
     // cpu work, which would hold up the downloads running on this thread
-    tokio::task::spawn_blocking(move || waste_of_crate_file(&name, &version, crate_file)).await?
+    tokio::task::spawn_blocking(move || span.in_scope(|| waste_of_crate_file(&name, &version, crate_file))).await?
 }
 
 #[cfg(test)]
