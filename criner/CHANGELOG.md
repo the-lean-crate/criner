@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.5.0 — 2026-12-21
+
+### Removed
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove the `migration` module, with `migration::migrate`, and the `migration` and `jwalk` features. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove the mining pipeline, which `criner mine` no longer needs:
+  
+  - `run`, with `run::blocking`, `run::non_blocking`, `run::StageRunSettings`, `run::GlobStageRunSettings` and `run::Interruptible`
+  - the stages that fetched the crates.io index, downloaded crates and processed them
+  - the HTML report generation
+  - the `prodash` re-export — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove 24 dependencies, among them `git2`, `crates-index-diff`, `gix-for-configuration`, `jwalk`, `horrorshow`, `async-io`, `async-executor`, `async-channel`, `async-compat`, `blocking`, `futures-lite`, `ctrlc`, `regex`, `toml`, `glob`, `hex`, `once_cell` and `lazy_static`. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove the `export` module, with `export::run_blocking`. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove `Error::send_msg`, `error::FormatDeadline` and these `Error` variants: `Bug`, `InvalidHeader`, `HttpStatus`, `DeadlineExceeded`, `Interrupted`, `Timeout`, `Git2`, `IndexDiffInit`, `IndexDiffChanges`, `FromUtf8`, `ParseInt`, `GlobSet`, `Horrorshow`, `SystemTime`, `StripPrefixError`, `GlobPattern`, `Glob` and `ChannelSendMessage`. — Thanks @20jasper!
+
+### Added
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Record crates for which crates.io has no file, so a later run does not ask for them again. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Add `crates_io::Client` and `crates_io::Config`, a client that names its operator in the User-Agent and retries what may pass, honoring `Retry-After`. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Log with `tracing`, so every line of a crate's run says which crate it is, with a progress line every 1000 crates that shows the rate and the time left. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Ingest the db-dump's per-version monthly download counts, and accept its new users schema. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Add `waste_db::run` and `waste_db::Options`, which read the crates.io db-dump and write the waste of every crate's latest unyanked version into a sqlite file with a row per crate. A run continues where it stopped, skipping crates already measured by the same report version. — Thanks @20jasper!
+
+### Changed
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Make `Error` a `thiserror` enum with the new variants `Semver`, `UnknownKeyword`, `UnknownCategory`, `Path`, `Migrate`, `Join` and `ReqwestMiddleware`, and return an `Error` where data from the dump used to panic. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Use `flate2` instead of `libflate`, `semver` instead of `dia-semver`, `jiff` instead of `time` and `humantime`, `thiserror` instead of `quick-error` and `tracing` instead of `log`. — Thanks @20jasper!
+
+### Patch changes
+
+- Updated dependencies: criner-waste-report@0.2.0
+
 ## 0.4.1 (2026-06-19)
 
 ### Commit Statistics
