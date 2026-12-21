@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.5.0 — 2026-12-21
+
+### Added
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) `criner mine <DB> --output <SQLITE> [--db-dump <TARBALL>] [--limit <N>] --contact <CONTACT>` ingests the crates.io db-dump, downloads each crate's latest version and writes the bytes of waste per crate into a sqlite file. It continues where it stopped, and `--contact` is sent in the User-Agent of every crates.io request, as crates.io asks. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Configure logging with `RUST_LOG`, by default errors only. `RUST_LOG=info` shows progress and an estimate of the time left. — Thanks @20jasper!
+
+### Removed
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove the `export` and `migrate` subcommands, and the terminal UI. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove all the old `mine` options: `--no-gui`, `--frames-per-second`, `--progress-message-scrollback-buffer-size`, `--no-db-download`, `--io-bound-processors`, `--cpu-o-bound-processors`, `--cpu-bound-processors`, `--repository`, `--time-limit`, `--fetch-every`, `--fetch-at-most`, `--process-every`, `--process-at-most`, `--report-every`, `--report-at-most`, `--download-crates-io-database-every-24h-starting-at` and `--glob`. — Thanks @20jasper!
+
+### Patch changes
+
+- Updated dependencies: criner@0.5.0
+
 ## 0.4.1 (2026-06-19)
 
 ## 0.4.0 (2024-10-17)

@@ -1,6 +1,6 @@
 [package]
 name = "criner-cli"
-version = "0.4.1"
+version = "0.5.0"
 authors = ["Sebastian Thiel <sebastian.thiel@icloud.com>"]
 edition = "2024"
 description = "A command-line interface for the 'Criner' crates mining platform"
@@ -28,8 +28,8 @@ resolver = "3"
 members = [".", "criner", "criner-waste-report"]
 
 [workspace.dependencies]
-criner = { version = "0.4.1", path = "criner" }
-criner-waste-report = { version = "0.1.6", path = "criner-waste-report" }
+criner = { version = "0.5.0", path = "criner" }
+criner-waste-report = { version = "0.2.0", path = "criner-waste-report" }
 
 # Turn on when needed to have faster debug builds
 [profile.dev.package."*"]

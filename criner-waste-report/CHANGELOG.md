@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.2.0 — 2026-12-21
+
+### Changed
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Normalize include lists, so a single-file include survives negated patterns. — Thanks @20jasper!
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Use `semver` instead of `dia-semver`, and `tracing` instead of `log`. — Thanks @20jasper!
+
+### Removed
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Remove the HTML report, which criner no longer renders:
+  
+  - the `html` module, with `html::fix_to_wasted_files_aggregate` and `NO_EXT_MARKER`
+  - the `html` feature
+  - the `horrorshow`, `bytesize`, `humantime`, `dia-semver` and `lazy_static` dependencies — Thanks @20jasper!
+
+### Fixed
+
+- [7b0cbd5](https://github.com/the-lean-crate/criner/commit/7b0cbd54d21934bb1e7c76ee76ee1ea4145255af) Escape file paths before using them as glob patterns, so brackets and backslashes in a path match only that file instead of producing an invalid glob that was skipped. — Thanks @20jasper!
+
 ## 0.1.6 (2026-06-19)
 
 ### Commit Statistics
