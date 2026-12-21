@@ -35,6 +35,19 @@ jobs:
     - uses: $/.github/actions/setup
     - run: just test
 
+  # the release pull request is where versions are decided
+  semver-checks:
+    if: github.head_ref == 'release/main'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: $/.github/actions/setup
+      with:
+        install: cargo-semver-checks@0.51.0
+    - run: just semver-check
+
   zizmor:
     name: zizmor
     runs-on: ubuntu-latest

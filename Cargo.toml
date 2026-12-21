@@ -25,7 +25,7 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 [workspace]
 resolver = "3"
-members = ["criner", "criner-waste-report"]
+members = [".", "criner", "criner-waste-report"]
 
 # Turn on when needed to have faster debug builds
 [profile.dev.package."*"]

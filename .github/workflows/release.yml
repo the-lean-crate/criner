@@ -1,91 +1,42 @@
-# create-release makes a GitHub release and passes it to build-release, which
-# builds for each target and uploads it as a release asset.
-
 name: release
+
 on:
   push:
-    # Enable when testing release infrastructure on a branch.
-    # branches:
-    # - ag/release
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
+    branches: [main]
+
 permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
-  create-release:
-    name: create-release
+  # Opens a release pull request from the changesets, and publishes the crates when it is merged.
+  release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    # env:
-    # Set to force version number, e.g., when no tag exists.
-    # ARTIFACT_VERSION: TEST-0.0.0
+      pull-requests: write
+      id-token: write
     steps:
-      - name: Get the release version from the tag
-        if: env.ARTIFACT_VERSION == ''
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: echo "ARTIFACT_VERSION=$REF_NAME" >> "$GITHUB_ENV"
-
-      - name: Set version output
-        id: version
-        run: echo "version=$ARTIFACT_VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          if gh release view "$ARTIFACT_VERSION" >/dev/null 2>&1; then
-            gh release edit "$ARTIFACT_VERSION" --title "$ARTIFACT_VERSION"
-          else
-            gh release create "$ARTIFACT_VERSION" --title "$ARTIFACT_VERSION" --notes "" --verify-tag
-          fi
-
-  build-release:
-    name: build-release
-    needs: ["create-release"]
-    runs-on: macos-latest
-    permissions:
-      contents: write
-    env:
-      RELEASE_VERSION: ${{ needs.create-release.outputs.version }}
-      RUST_BACKTRACE: 1
-      TARGET: x86_64-apple-darwin
-      EXE_NAME: criner
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      # an app token, so the release PR runs CI
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
-          toolchain: stable
-          targets: ${{ env.TARGET }}
-
-      - name: Build release binary
-        run: cargo build --verbose --release --target "$TARGET"
-
-      - name: Strip release binary
-        run: strip "target/$TARGET/release/$EXE_NAME"
-
-      - name: Build archive
-        shell: bash
-        run: |
-          staging="${EXE_NAME}-${RELEASE_VERSION}-${TARGET}"
-          mkdir -p "$staging"
-
-          cp {README.md,LICENSE.md,CHANGELOG.md} "$staging/"
-          cp "target/${TARGET}/release/${EXE_NAME}" "$staging/"
-          tar czf "$staging.tar.gz" "$staging"
-          echo "ASSET=$staging.tar.gz" >> "$GITHUB_ENV"
-
-      - name: Upload release archive
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release upload "$RELEASE_VERSION" "$ASSET" --clobber
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: $/.github/actions/setup
+      - id: crates-io
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # v0.22.1
+        with:
+          command: auto
+          cargo-token: ${{ steps.crates-io.outputs.token }}
+          github-token: ${{ steps.app-token.outputs.token }}
+          pr-title: Release
