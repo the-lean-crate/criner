@@ -3,7 +3,10 @@
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
-pub(crate) use globset::escape;
+/// A pattern matching only `path`, which our globs would not do for a backslash in it, as that escapes.
+pub(crate) fn escape(path: &str) -> String {
+    globset::escape(path).replace('\\', "\\\\")
+}
 
 /// `None` (with a warning) for a pattern that isn't a valid glob.
 pub(crate) fn make_glob(pattern: &str) -> Option<globset::Glob> {
@@ -58,6 +61,7 @@ pub(crate) fn include_matcher(patterns: &[String]) -> Gitignore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn a_valid_pattern_still_globs() {
@@ -108,11 +112,13 @@ mod tests {
         assert!(!set.is_match("fonts/SourceSerif4o.ttf"));
     }
 
-    #[test]
-    fn an_escaped_path_matches_only_itself() {
-        let path = "fonts/SourceSerif4[opsz-wght].ttf";
+    #[rstest]
+    #[case::brackets("fonts/SourceSerif4[opsz-wght].ttf", "fonts/SourceSerif4o.ttf")]
+    #[case::trailing_backslash(r"src/sha3\", "src/sha3")]
+    #[case::backslash_before_a_character(r"src\a", "src/a")]
+    fn an_escaped_path_matches_only_itself(#[case] path: &str, #[case] other: &str) {
         let set = globset_from_patterns([escape(path)]);
         assert!(set.is_match(path));
-        assert!(!set.is_match("fonts/SourceSerif4o.ttf"));
+        assert!(!set.is_match(other));
     }
 }
