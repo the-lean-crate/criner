@@ -8,7 +8,10 @@ use rusqlite_migration::{M, Migrations};
 use std::collections::HashMap;
 use std::path::Path;
 
-const MIGRATION_FILES: &[M] = &[M::up(include_str!("migrations/0001_crate_waste.sql"))];
+const MIGRATION_FILES: &[M] = &[
+    M::up(include_str!("migrations/0001_crate_waste.sql")),
+    M::up(include_str!("migrations/0002_crate_file_missing.sql")),
+];
 pub(super) const MIGRATIONS: Migrations = Migrations::from_slice(MIGRATION_FILES);
 
 /// The sqlite file the measurements go into.
@@ -25,18 +28,36 @@ impl Store {
         Ok(Self(connection))
     }
 
-    /// Name to the latest version of every row made by the current report logic.
+    /// Name to the latest version of it that is done: measured by the current report logic, or without a crate file.
     pub(super) fn measured_versions(&self) -> Result<HashMap<String, String>> {
-        let mut statement = self
-            .0
-            .prepare("SELECT name, latest_version FROM crate_waste WHERE report_version = :report_version")?;
-        let rows = statement.query_map(named_params! {":report_version": criner_waste_report::VERSION}, |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
+        let mut versions = self.versions(
+            "SELECT name, latest_version FROM crate_waste WHERE report_version = :report_version",
+            named_params! {":report_version": criner_waste_report::VERSION},
+        )?;
+        // after, as a version without a file is newer than the one measured
+        versions.extend(self.versions("SELECT name, version FROM crate_file_missing", [])?);
+        Ok(versions)
+    }
+
+    fn versions(&self, query: &str, params: impl rusqlite::Params) -> Result<HashMap<String, String>> {
+        let mut statement = self.0.prepare(query)?;
+        let rows = statement.query_map(params, |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub(super) fn save_missing(&self, pending: &Pending) -> Result<()> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO crate_file_missing (name, version) VALUES (:name, :version)",
+            named_params! {":name": pending.krate.name, ":version": pending.latest.semver},
+        )?;
+        Ok(())
+    }
+
     pub(super) fn save(&self, pending: &Pending, waste: Waste) -> Result<()> {
+        self.0.execute(
+            "DELETE FROM crate_file_missing WHERE name = :name",
+            named_params! {":name": pending.krate.name},
+        )?;
         self.0.execute(
             "INSERT OR REPLACE INTO crate_waste
                 (name, latest_version, report_version, downloads_per_month, crate_size_bytes,

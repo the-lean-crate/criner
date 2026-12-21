@@ -137,9 +137,13 @@ impl Client {
         })
     }
 
-    pub async fn crate_file(&self, name: &str, version: &str) -> Result<Vec<u8>> {
+    /// `None` if crates.io has no file for this version, which it has not for some it removed.
+    pub async fn crate_file(&self, name: &str, version: &str) -> Result<Option<Vec<u8>>> {
         let response = self.get(&format!("crates/{name}/{name}-{version}.crate")).await?;
-        Ok(response.bytes().await?.to_vec())
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(response.error_for_status()?.bytes().await?.to_vec()))
     }
 
     /// A download that breaks off partway continues from the byte it reached, up to `retries` times.
@@ -187,7 +191,7 @@ impl Client {
     }
 
     async fn get(&self, path: &str) -> Result<reqwest::Response> {
-        Ok(self.client.get(self.url(path)?).send().await?.error_for_status()?)
+        Ok(self.client.get(self.url(path)?).send().await?)
     }
 }
 
@@ -234,7 +238,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap(), b"the crate");
+        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap().unwrap(), b"the crate");
     }
 
     #[tokio::test]
@@ -259,11 +263,10 @@ mod tests {
             .await;
         answer(&server, ResponseTemplate::new(200).set_body_bytes("the crate"), 1).await;
 
-        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap(), b"the crate");
+        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap().unwrap(), b"the crate");
     }
 
     #[rstest]
-    #[case::missing(ResponseTemplate::new(404), 1)]
     #[case::failing(ResponseTemplate::new(503), RETRIES as u64 + 1)]
     #[case::stalling(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)), RETRIES as u64 + 1)]
     #[tokio::test]
@@ -272,6 +275,14 @@ mod tests {
         answer(&server, response, calls).await;
 
         assert!(client.crate_file("foo", "1.0.0").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_crate_file_crates_io_does_not_have_is_none_and_asked_for_once() {
+        let (server, client) = mock_client().await;
+        answer(&server, ResponseTemplate::new(404), 1).await;
+
+        assert_eq!(client.crate_file("foo", "1.0.0").await.unwrap(), None);
     }
 
     /// Serves the dump cut off after "the ", then answers the request to continue with `second`.

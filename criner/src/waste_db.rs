@@ -64,7 +64,8 @@ async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>,
                 tracing::debug!("measuring");
                 let result = measure(client, &p.krate.name, &p.latest.semver).await;
                 match &result {
-                    Ok(waste) => tracing::debug!(waste.waste_bytes, waste.total_bytes, "measured"),
+                    Ok(Measured::Waste(waste)) => tracing::debug!(waste.waste_bytes, waste.total_bytes, "measured"),
+                    Ok(Measured::NoCrateFile) => tracing::warn!("crates.io has no crate file"),
                     // not stored, so the next run tries again
                     Err(err) => tracing::warn!("{err}"),
                 }
@@ -75,11 +76,14 @@ async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>,
         .buffer_unordered(CONCURRENCY);
     let mut interval_started = std::time::Instant::now();
     let mut per_second: Option<f64> = None;
-    let mut failed = 0;
-    let mut done = 0;
+    let (mut failed, mut no_crate_file, mut done) = (0, 0, 0);
     while let Some((p, result)) = measured.next().await {
         match result {
-            Ok(waste) => store.save(p, waste)?,
+            Ok(Measured::Waste(waste)) => store.save(p, waste)?,
+            Ok(Measured::NoCrateFile) => {
+                no_crate_file += 1;
+                store.save_missing(p)?
+            }
             Err(_) => failed += 1,
         }
         done += 1;
@@ -90,22 +94,35 @@ async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>,
             let per_second = *per_second.insert(per_second.map_or(latest, |avg| avg + (latest - avg) * SMOOTHING));
             let remaining = jiff::SignedDuration::from_secs(((pending.len() - done) as f64 / per_second) as i64);
             tracing::info!(
-                "{done} of {} crates done, {failed} failed, {per_second:.0} a second, about {remaining:#} left",
+                "{done} of {} crates done, {no_crate_file} without a crate file, {failed} failed, {per_second:.0} a second, about {remaining:#} left",
                 pending.len(),
             );
         }
     }
-    tracing::info!("measured {}, failed {failed}", pending.len() - failed);
+    tracing::info!(
+        "measured {}, {no_crate_file} without a crate file, {failed} failed",
+        pending.len() - failed - no_crate_file
+    );
     Ok(())
 }
 
-async fn measure(client: &Client, name: &str, version: &str) -> Result<Waste> {
-    let crate_file = client.crate_file(name, version).await?;
+enum Measured {
+    Waste(Waste),
+    /// crates.io does not serve the file, and will not later.
+    NoCrateFile,
+}
+
+async fn measure(client: &Client, name: &str, version: &str) -> Result<Measured> {
+    let Some(crate_file) = client.crate_file(name, version).await? else {
+        return Ok(Measured::NoCrateFile);
+    };
     let (name, version) = (name.to_owned(), version.to_owned());
     // so what the cpu work logs is about this crate
     let span = tracing::Span::current();
     // cpu work, which would hold up the downloads running on this thread
-    tokio::task::spawn_blocking(move || span.in_scope(|| waste_of_crate_file(&name, &version, crate_file))).await?
+    tokio::task::spawn_blocking(move || span.in_scope(|| waste_of_crate_file(&name, &version, crate_file)))
+        .await?
+        .map(Measured::Waste)
 }
 
 #[cfg(test)]
@@ -209,5 +226,22 @@ mod tests {
         serve(&server, "a", "1.0.0", 1).await;
         compute(&out, &crates, None, &client).await.unwrap();
         assert_eq!(out.rows().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_crate_file_crates_io_does_not_have_is_recorded_and_not_asked_for_again() {
+        let (server, client) = mock_client().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let out = Store::in_memory();
+        let crates = [krate("a", vec![version("1.0.0", false, Some(1))])];
+
+        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, &client).await.unwrap();
+
+        assert!(out.rows().is_empty());
     }
 }
