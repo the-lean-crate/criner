@@ -34,6 +34,10 @@ diet:
     cd criner && cargo diet -n --package-size-limit 27KB
     cd criner-waste-report && cargo diet -n --package-size-limit 20KB
 
+# Check every library crate's API against its last published version, needs cargo-semver-checks
+semver-check:
+    cargo semver-checks check-release --workspace
+
 # Pull the crates.io db-dump, which is updated every 24h, continuing a partial download
 update-crate-db:
     curl -fL -C - --progress-bar -o crates-io-db-dump.tar.gz https://static.crates.io/db-dump.tar.gz

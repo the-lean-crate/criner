@@ -1,0 +1,15 @@
+version = 1
+
+[changesets]
+tags = [
+  "Added",
+  "Changed",
+  "Deprecated",
+  "Removed",
+  "Fixed",
+  "Performance",
+  "Documentation",
+]
+
+[packages]
+bump_dependents = "out-of-range"

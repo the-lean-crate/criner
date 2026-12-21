@@ -44,7 +44,7 @@ async-trait = "0.1.89"
 tokio = { version = "1.29", default-features = false, features = ["io-util", "rt-multi-thread", "time"] }
 rusqlite_migration = "2.9.0"
 globset = "0.4.18"
-criner-waste-report = { version = "^0.1.6", path = "../criner-waste-report" }
+criner-waste-report.workspace = true
 
 [dev-dependencies]
 rstest = { version = "0.29.1", default-features = false }
