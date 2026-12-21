@@ -55,14 +55,14 @@ impl Middleware for LogAttempts {
         let response = next
             .run(request, extensions)
             .await
-            .inspect_err(|err| log::warn!("{err}, may be tried again"))?;
+            .inspect_err(|err| tracing::warn!("{err}, may be tried again"))?;
         let (url, status) = (response.url(), response.status());
         if status.is_success() {
-            log::trace!("{url}: {status}");
+            tracing::trace!("{url}: {status}");
         } else if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
-            log::warn!("{url}: {status}, may be tried again");
+            tracing::warn!("{url}: {status}, may be tried again");
         } else {
-            log::debug!("{url}: {status}");
+            tracing::debug!("{url}: {status}");
         }
         Ok(response)
     }
@@ -86,7 +86,7 @@ impl Middleware for RetryAfter {
             StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
         ) && let Some(wait) = retry_after(response.headers())
         {
-            log::info!("{}: asked to wait {wait:?}", response.url());
+            tracing::info!("{}: asked to wait {wait:?}", response.url());
             tokio::time::sleep(wait.min(self.most)).await;
         }
         Ok(response)
@@ -145,7 +145,7 @@ impl Client {
     /// A download that breaks off partway continues from the byte it reached, up to `retries` times.
     pub async fn db_dump(&self, mut to: impl AsyncWrite + Unpin) -> Result<()> {
         let url = self.url("db-dump.tar.gz")?;
-        log::info!("downloading {url}");
+        tracing::info!("downloading {url}");
         let (mut written, mut etag, mut resumes) = (0_u64, None, 0);
         loop {
             let mut request = self.client.get(url.clone());
@@ -168,12 +168,12 @@ impl Client {
                     Ok(Some(chunk)) => {
                         to.write_all(&chunk).await?;
                         written += chunk.len() as u64;
-                        log::trace!("{url}: {} bytes more, {written} in total", chunk.len());
+                        tracing::trace!("{url}: {} bytes more, {written} in total", chunk.len());
                     }
                     Ok(None) => return Ok(()),
                     Err(err) if resumes == self.retries => return Err(err.into()),
                     Err(err) => {
-                        log::warn!("{url}: broke off after {written} bytes: {err}, continuing from there");
+                        tracing::warn!("{url}: broke off after {written} bytes: {err}, continuing from there");
                         break;
                     }
                 }

@@ -23,7 +23,7 @@ toml = "1.1.2"
 globset = "0.4.18"
 ignore = "0.4"
 regex = "1.12.4"
-log = "0.4.32"
+tracing = "0.1.45"
 
 [dev-dependencies]
 rmp-serde = "1.3.1"
