@@ -20,12 +20,16 @@ test = false
 
 [dependencies]
 clap = { version = "4.6.1", features = ["derive"] }
-criner = { version = "^0.4.1", path = "./criner" }
+criner.workspace = true
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 [workspace]
 resolver = "3"
 members = [".", "criner", "criner-waste-report"]
+
+[workspace.dependencies]
+criner = { version = "0.4.1", path = "criner" }
+criner-waste-report = { version = "0.1.6", path = "criner-waste-report" }
 
 # Turn on when needed to have faster debug builds
 [profile.dev.package."*"]
