@@ -31,6 +31,9 @@ pub enum SubCommands {
         #[clap(long)]
         limit: Option<usize>,
 
+        #[clap(long)]
+        time_limit_secs: Option<u64>,
+
         /// Contact info (like an email) sent in the User-Agent of every crates.io request, see https://crates.io/data-access
         #[clap(long)]
         contact: String,
