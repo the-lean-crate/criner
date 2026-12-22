@@ -1,0 +1,48 @@
+name: waste data
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      time-limit-secs:
+        description: Seconds to mine for
+        default: "1800"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  # Continues the latest data and publishes it as a new release.
+  mine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      TIME_LIMIT_SECS: ${{ inputs.time-limit-secs || '1800' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: cargo build --locked --release
+      - name: Fetch the previous data
+        run: |
+          previous=$(gh release list --repo "$REPOSITORY" --json tagName --jq '[.[].tagName | select(startswith("waste-data-"))][0]')
+          gh release download "$previous" --repo "$REPOSITORY" --pattern waste.sqlite.xz
+          xz -d waste.sqlite.xz
+      - run: target/release/criner mine --time-limit-secs "$TIME_LIMIT_SECS" --contact "https://github.com/$REPOSITORY"
+      - name: Release
+        run: |
+          xz -9 --keep waste.sqlite
+          sha256sum waste.sqlite.xz > waste.sqlite.xz.sha256
+          tag="waste-data-$(date -u +%m-%d-%Y-%H%M)"
+          gh release create "$tag" --repo "$REPOSITORY" --prerelease --title "$tag" \
+            --notes "Waste for every crate on crates.io." \
+            waste.sqlite.xz waste.sqlite.xz.sha256
