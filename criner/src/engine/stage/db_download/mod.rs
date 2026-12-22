@@ -3,7 +3,6 @@ use crate::{Result, persistence::Db, persistence::new_key_value_insertion};
 use bytesize::ByteSize;
 use rusqlite::TransactionBehavior;
 use rusqlite::params;
-use std::{fs::File, io::BufReader, path::PathBuf};
 
 mod convert;
 mod csv_model;
@@ -33,8 +32,8 @@ fn store(db: Db, crates: Vec<db_dump::Crate>, mut progress: prodash::tree::Item)
     Ok(())
 }
 
-pub(crate) fn extract_and_ingest(db: Db, progress: prodash::tree::Item, db_file_path: PathBuf) -> Result<()> {
-    let archive = flate2::read::GzDecoder::new(BufReader::new(File::open(&db_file_path)?));
+pub(crate) fn extract_and_ingest(db: Db, progress: prodash::tree::Item, tarball: impl std::io::Read) -> Result<()> {
+    let archive = flate2::read::GzDecoder::new(tarball);
     let mut progress = progress;
     let crates = read_dump(archive, &mut progress)?;
     progress.set_name("storing crates");

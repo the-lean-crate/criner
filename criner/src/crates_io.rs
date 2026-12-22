@@ -4,13 +4,17 @@
 use crate::Error;
 use crate::Result;
 use http::Extensions;
+pub use reqwest::Url;
 use reqwest::header::{ETAG, HeaderMap, IF_RANGE, RANGE, RETRY_AFTER};
-use reqwest::{Request, Response, StatusCode, Url};
+use reqwest::{Request, Response, StatusCode};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware, Middleware, Next};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
+
+/// Where crates.io publishes its db-dump.
+pub const DB_DUMP_URL: &str = "https://static.crates.io/db-dump.tar.gz";
 
 pub struct Config {
     pub base_url: Url,
@@ -147,8 +151,7 @@ impl Client {
     }
 
     /// A download that breaks off partway continues from the byte it reached, up to `retries` times.
-    pub async fn db_dump(&self, mut to: impl AsyncWrite + Unpin) -> Result<()> {
-        let url = self.url("db-dump.tar.gz")?;
+    pub async fn db_dump(&self, url: &Url, mut to: impl AsyncWrite + Unpin) -> Result<()> {
         tracing::info!("downloading {url}");
         let (mut written, mut etag, mut resumes) = (0_u64, None, 0);
         loop {
@@ -247,7 +250,10 @@ mod tests {
         answer(&server, ResponseTemplate::new(200).set_body_bytes("the dump"), 1).await;
 
         let mut written = Vec::new();
-        client.db_dump(&mut written).await.unwrap();
+        client
+            .db_dump(&dump_url(&server.uri().parse().unwrap()), &mut written)
+            .await
+            .unwrap();
         assert_eq!(written, b"the dump");
     }
 
@@ -308,6 +314,10 @@ mod tests {
         (url, task)
     }
 
+    fn dump_url(base: &Url) -> Url {
+        base.join("db-dump.tar.gz").unwrap()
+    }
+
     async fn mock_client_at(base_url: Url) -> Client {
         let millisecond = Duration::from_millis(1);
         let config = Config {
@@ -323,7 +333,11 @@ mod tests {
         let (url, server) = serve_a_cut_dump("HTTP/1.1 206 Partial Content\r\nContent-Length: 4\r\n\r\ndump").await;
         let mut written = Vec::new();
 
-        mock_client_at(url).await.db_dump(&mut written).await.unwrap();
+        mock_client_at(url.clone())
+            .await
+            .db_dump(&dump_url(&url), &mut written)
+            .await
+            .unwrap();
 
         assert_eq!(written, b"the dump");
         let request = server.await.unwrap();
@@ -335,7 +349,10 @@ mod tests {
     async fn a_server_that_cannot_continue_is_an_error_and_not_a_garbled_dump() {
         let (url, _server) = serve_a_cut_dump("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nthe dump").await;
 
-        let result = mock_client_at(url).await.db_dump(&mut Vec::new()).await;
+        let result = mock_client_at(url.clone())
+            .await
+            .db_dump(&dump_url(&url), &mut Vec::new())
+            .await;
 
         assert!(result.is_err());
     }
