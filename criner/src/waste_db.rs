@@ -14,6 +14,7 @@ use crate::model::db_dump;
 use futures_util::{StreamExt, stream};
 use plan::{Plan, plan};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use store::Store;
 use tracing::Instrument;
 use waste::{Waste, waste_of_crate_file};
@@ -38,6 +39,8 @@ pub struct Options {
     pub db_dump_url: Url,
     /// Only the most downloaded crates.
     pub limit: Option<usize>,
+    /// Stop measuring after this long.
+    pub time_limit: Option<Duration>,
     /// For the User-Agent, per https://crates.io/data-access
     pub contact: String,
 }
@@ -50,7 +53,15 @@ pub fn run(options: Options) -> Result<()> {
         .block_on(async {
             let tarball = tarball(&client, options.db_dump.as_deref(), &options.db_dump_url).await?;
             let crates = dump::crates_by_downloads(&options.db_path, tarball.as_slice())?;
-            compute(&Store::open(&options.output)?, &crates, options.limit, &client).await
+            let deadline = options.time_limit.map(|limit| tokio::time::Instant::now() + limit);
+            compute(
+                &Store::open(&options.output)?,
+                &crates,
+                options.limit,
+                deadline,
+                &client,
+            )
+            .await
         })
 }
 
@@ -66,7 +77,13 @@ async fn tarball(client: &Client, path: Option<&Path>, url: &Url) -> Result<Vec<
     }
 }
 
-async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>, client: &Client) -> Result<()> {
+async fn compute(
+    store: &Store,
+    crates: &[db_dump::Crate],
+    limit: Option<usize>,
+    deadline: Option<tokio::time::Instant>,
+    client: &Client,
+) -> Result<()> {
     let Plan { pending, current } = plan(crates, limit, &store.measured_versions()?)?;
     tracing::info!(
         "{} crates to measure, {current} already measured at their latest version, of {} in the db-dump",
@@ -94,7 +111,7 @@ async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>,
     let mut interval_started = std::time::Instant::now();
     let mut per_second: Option<f64> = None;
     let (mut failed, mut no_crate_file, mut done) = (0, 0, 0);
-    while let Some((p, result)) = measured.next().await {
+    while let Some((p, result)) = next_before(&mut measured, deadline).await {
         match result {
             Ok(Measured::Waste(waste)) => store.save(p, waste)?,
             Ok(Measured::NoCrateFile) => {
@@ -116,11 +133,28 @@ async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>,
             );
         }
     }
+    if done < pending.len() {
+        tracing::info!(
+            "time limit reached, {} crates are left for the next run",
+            pending.len() - done
+        );
+    }
     tracing::info!(
         "measured {}, {no_crate_file} without a crate file, {failed} failed",
-        pending.len() - failed - no_crate_file
+        done - failed - no_crate_file
     );
     Ok(())
+}
+
+/// The next item, `None` at the end or past the deadline.
+async fn next_before<S: futures_util::Stream + Unpin>(
+    stream: &mut S,
+    deadline: Option<tokio::time::Instant>,
+) -> Option<S::Item> {
+    match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, stream.next()).await.ok().flatten(),
+        None => stream.next().await,
+    }
 }
 
 enum Measured {
@@ -202,7 +236,7 @@ mod tests {
             krate("unknown", vec![version("1.0.0", false, None)]),
         ];
 
-        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
 
         assert_eq!(
             out.rows(),
@@ -232,10 +266,10 @@ mod tests {
         let out = Store::in_memory();
         let mut crates = vec![krate("a", vec![version("1.0.0", false, Some(1))])];
 
-        compute(&out, &crates, None, &client).await.unwrap();
-        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
         crates[0].versions.push(version("2.0.0", false, Some(1)));
-        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
 
         assert_eq!(out.rows()[0].latest_version, "2.0.0");
     }
@@ -250,12 +284,12 @@ mod tests {
         let out = Store::in_memory();
         let crates = [krate("a", vec![version("1.0.0", false, Some(1))])];
 
-        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
         assert!(out.rows().is_empty());
 
         server.reset().await;
         serve(&server, "a", "1.0.0", 1).await;
-        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
         assert_eq!(out.rows().len(), 1);
     }
 
@@ -270,9 +304,27 @@ mod tests {
         let out = Store::in_memory();
         let crates = [krate("a", vec![version("1.0.0", false, Some(1))])];
 
-        compute(&out, &crates, None, &client).await.unwrap();
-        compute(&out, &crates, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
+        compute(&out, &crates, None, None, &client).await.unwrap();
 
         assert!(out.rows().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_run_past_its_deadline_stores_nothing_and_the_next_run_measures_the_crate() {
+        let (server, client) = mock_client().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(package()))
+            .mount(&server)
+            .await;
+        let out = Store::in_memory();
+        let crates = [krate("a", vec![version("1.0.0", false, Some(1))])];
+
+        let passed = tokio::time::Instant::now() - Duration::from_secs(1);
+        compute(&out, &crates, None, Some(passed), &client).await.unwrap();
+        assert!(out.rows().is_empty());
+
+        compute(&out, &crates, None, None, &client).await.unwrap();
+        assert_eq!(out.rows().len(), 1);
     }
 }
