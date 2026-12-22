@@ -9,11 +9,11 @@ mod store;
 mod waste;
 
 use crate::Result;
-use crate::crates_io::{Client, Config};
+use crate::crates_io::{Client, Config, Url};
 use crate::model::db_dump;
 use futures_util::{StreamExt, stream};
 use plan::{Plan, plan};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use store::Store;
 use tracing::Instrument;
 use waste::{Waste, waste_of_crate_file};
@@ -32,8 +32,10 @@ pub struct Options {
     pub db_path: PathBuf,
     /// The sqlite file to create or update in place.
     pub output: PathBuf,
-    /// A db-dump tarball to ingest first.
+    /// Ingest this tarball instead of downloading one.
     pub db_dump: Option<PathBuf>,
+    /// Where to download the db-dump.
+    pub db_dump_url: Url,
     /// Only the most downloaded crates.
     pub limit: Option<usize>,
     /// For the User-Agent, per https://crates.io/data-access
@@ -41,12 +43,27 @@ pub struct Options {
 }
 
 pub fn run(options: Options) -> Result<()> {
-    let crates = dump::crates_by_downloads(&options.db_path, options.db_dump)?;
     let client = Client::new(&options.contact, Config::default())?;
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(compute(&Store::open(&options.output)?, &crates, options.limit, &client))
+        .block_on(async {
+            let tarball = tarball(&client, options.db_dump.as_deref(), &options.db_dump_url).await?;
+            let crates = dump::crates_by_downloads(&options.db_path, tarball.as_slice())?;
+            compute(&Store::open(&options.output)?, &crates, options.limit, &client).await
+        })
+}
+
+/// The tarball at `path`, else downloaded from `url`.
+async fn tarball(client: &Client, path: Option<&Path>, url: &Url) -> Result<Vec<u8>> {
+    match path {
+        Some(path) => Ok(std::fs::read(path)?),
+        None => {
+            let mut tarball = Vec::new();
+            client.db_dump(url, &mut tarball).await?;
+            Ok(tarball)
+        }
+    }
 }
 
 async fn compute(store: &Store, crates: &[db_dump::Crate], limit: Option<usize>, client: &Client) -> Result<()> {
@@ -154,6 +171,20 @@ mod tests {
             .expect(times)
             .mount(server)
             .await;
+    }
+
+    #[tokio::test]
+    async fn without_a_file_the_db_dump_is_downloaded_from_the_url() {
+        let (server, client) = mock_client().await;
+        Mock::given(method("GET"))
+            .and(path("/dump.tar.gz"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes("the dump"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let url = format!("{}/dump.tar.gz", server.uri()).parse().unwrap();
+
+        assert_eq!(tarball(&client, None, &url).await.unwrap(), b"the dump");
     }
 
     #[tokio::test]

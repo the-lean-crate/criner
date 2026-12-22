@@ -19,9 +19,13 @@ pub enum SubCommands {
         #[clap(long, short = 'o', default_value = "waste.sqlite")]
         output: PathBuf,
 
-        /// A crates.io db-dump tarball to ingest first
+        /// Ingest this db-dump tarball instead of downloading one
         #[clap(long)]
         db_dump: Option<PathBuf>,
+
+        /// Where to download the db-dump
+        #[clap(long, default_value = criner::crates_io::DB_DUMP_URL, conflicts_with = "db_dump")]
+        db_dump_url: criner::crates_io::Url,
 
         /// Only look at this many crates, the most downloaded first
         #[clap(long)]
