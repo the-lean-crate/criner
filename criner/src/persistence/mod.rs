@@ -31,10 +31,8 @@ impl Db {
         Ok(Db { sqlite_path })
     }
 
-    pub fn open_connection(&self) -> Result<ThreadSafeConnection> {
-        Ok(std::sync::Arc::new(parking_lot::Mutex::new(
-            rusqlite::Connection::open(&self.sqlite_path)?,
-        )))
+    pub fn open_connection(&self) -> Result<rusqlite::Connection> {
+        Ok(rusqlite::Connection::open(&self.sqlite_path)?)
     }
 
     pub fn open_connection_no_async_with_busy_wait(&self) -> Result<rusqlite::Connection> {
