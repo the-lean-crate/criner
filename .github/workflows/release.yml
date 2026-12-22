@@ -40,3 +40,4 @@ jobs:
           cargo-token: ${{ steps.crates-io.outputs.token }}
           github-token: ${{ steps.app-token.outputs.token }}
           pr-title: Release
+          create-github-release: true
