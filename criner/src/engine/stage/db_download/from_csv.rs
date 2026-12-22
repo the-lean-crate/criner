@@ -22,11 +22,7 @@ impl_as_id!(User);
 impl_as_id!(Team);
 impl_as_id!(Crate);
 
-pub fn records<T>(
-    csv: impl std::io::Read,
-    progress: &mut prodash::tree::Item,
-    mut cb: impl FnMut(T),
-) -> crate::Result<()>
+pub fn records<T>(csv: impl std::io::Read, mut cb: impl FnMut(T)) -> crate::Result<()>
 where
     T: serde::de::DeserializeOwned,
 {
@@ -37,40 +33,29 @@ where
         .from_reader(csv);
     for item in rd.deserialize() {
         cb(item?);
-        progress.inc();
     }
     Ok(())
 }
 
-pub fn mapping<T>(
-    rd: impl std::io::Read,
-    name: &'static str,
-    progress: &mut prodash::tree::Item,
-) -> crate::Result<BTreeMap<csv_model::Id, T>>
+pub fn mapping<T>(rd: impl std::io::Read) -> crate::Result<BTreeMap<csv_model::Id, T>>
 where
     T: serde::de::DeserializeOwned + AsId,
 {
-    let mut decode = progress.add_child("decoding");
-    decode.init(None, Some(name.into()));
     let mut map = BTreeMap::new();
-    records(rd, &mut decode, |v: T| {
+    records(rd, |v: T| {
         map.insert(v.as_id(), v);
     })?;
-    decode.info(format!("Decoded {} {} into memory", map.len(), name));
     Ok(map)
 }
 
-pub fn vec<T>(rd: impl std::io::Read, name: &'static str, progress: &mut prodash::tree::Item) -> crate::Result<Vec<T>>
+pub fn vec<T>(rd: impl std::io::Read) -> crate::Result<Vec<T>>
 where
     T: serde::de::DeserializeOwned,
 {
-    let mut decode = progress.add_child("decoding");
-    decode.init(None, Some(name.into()));
     let mut vec = Vec::new();
-    records(rd, &mut decode, |v: T| {
+    records(rd, |v: T| {
         vec.push(v);
     })?;
     vec.shrink_to_fit();
-    decode.info(format!("Decoded {} {} into memory", vec.len(), name));
     Ok(vec)
 }

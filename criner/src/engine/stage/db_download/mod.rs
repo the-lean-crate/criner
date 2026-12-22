@@ -11,39 +11,31 @@ mod from_csv;
 mod tables;
 use tables::{Dump, Table, Tables};
 
-fn store(db: Db, crates: Vec<db_dump::Crate>, mut progress: prodash::tree::Item) -> Result<()> {
+fn store(db: Db, crates: Vec<db_dump::Crate>) -> Result<()> {
     let now = std::time::SystemTime::now();
     let crates_len = crates.len();
-    progress.init(Some(crates_len), Some("crates stored".into()));
     tracing::info!("storing {crates_len} crates");
     let mut connection = db.open_connection_no_async_with_busy_wait()?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     {
         let mut insert = new_key_value_insertion("crates.io-crate", &transaction)?;
         for mut krate in crates.into_iter() {
-            progress.inc();
             krate.stored_at = now;
             let data = rmp_serde::to_vec(&krate)?;
             insert.execute(params![krate.name, data])?;
         }
     }
     transaction.commit()?;
-    progress.done(format!("Stored {} crates in database", crates_len));
     Ok(())
 }
 
-pub(crate) fn extract_and_ingest(db: Db, progress: prodash::tree::Item, tarball: impl std::io::Read) -> Result<()> {
-    let archive = flate2::read::GzDecoder::new(tarball);
-    let mut progress = progress;
-    let crates = read_dump(archive, &mut progress)?;
-    progress.set_name("storing crates");
-    progress.set(4);
-    store(db, crates, progress.add_child("persist"))
+pub(crate) fn extract_and_ingest(db: Db, tarball: impl std::io::Read) -> Result<()> {
+    let crates = read_dump(flate2::read::GzDecoder::new(tarball))?;
+    store(db, crates)
 }
 
 /// Reads the tar archive of a db-dump into the crates it describes.
-fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) -> Result<Vec<db_dump::Crate>> {
-    progress.init(None, Some("csv files".into()));
+fn read_dump(archive: impl std::io::Read) -> Result<Vec<db_dump::Crate>> {
     let mut archive = tar::Archive::new(archive);
     let mut num_files_seen = 0;
     let mut num_bytes_seen = 0;
@@ -51,7 +43,6 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
 
     for (eid, entry) in archive.entries()?.enumerate() {
         num_files_seen = eid + 1;
-        progress.set(eid);
 
         let entry = entry?;
         let entry_size = entry.header().size()?;
@@ -60,16 +51,11 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
         let path = entry.path()?.into_owned();
         if let Some(table) = Table::from_path(&path) {
             let done_msg = format!("extracted '{}' with size {}", path.display(), ByteSize(entry_size));
-            tables.read(table, entry, progress)?;
+            tables.read(table, entry)?;
             tracing::info!("{done_msg}");
-            progress.done(done_msg);
         }
     }
-    progress.done(format!(
-        "Saw {} files and a total of {}",
-        num_files_seen,
-        ByteSize(num_bytes_seen)
-    ));
+    tracing::info!("saw {num_files_seen} files and a total of {}", ByteSize(num_bytes_seen));
 
     let Dump {
         teams,
@@ -85,23 +71,9 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
         version_downloads,
     } = tables.complete()?;
 
-    progress.init(Some(4), Some("conversion steps".into()));
     tracing::info!("transforming actors, versions and crates");
-    progress.set_name("transform actors");
-    progress.set(1);
-    let actors_by_id = convert::into_actors_by_id(users, teams, progress.add_child("actors"));
-
-    progress.set_name("transform versions");
-    progress.set(2);
-    let versions_by_crate_id = convert::into_versions_by_crate_id(
-        versions,
-        &actors_by_id,
-        &version_downloads,
-        progress.add_child("versions"),
-    );
-
-    progress.set_name("transform crates");
-    progress.set(3);
+    let actors_by_id = convert::into_actors_by_id(users, teams);
+    let versions_by_crate_id = convert::into_versions_by_crate_id(versions, &actors_by_id, &version_downloads);
     let crates = convert::into_crates(
         crates,
         keywords,
@@ -112,7 +84,6 @@ fn read_dump(archive: impl std::io::Read, progress: &mut prodash::tree::Item) ->
         crate_owners,
         versions_by_crate_id,
         crate_downloads,
-        progress.add_child("crates"),
     )?;
 
     Ok(crates)
@@ -156,10 +127,7 @@ mod tests {
                 content.as_bytes(),
             )?;
         }
-        read_dump(
-            archive.into_inner()?.as_slice(),
-            &mut prodash::tree::Root::new().add_child("test"),
-        )
+        read_dump(archive.into_inner()?.as_slice())
     }
 
     #[test]

@@ -86,32 +86,26 @@ pub struct Dump {
 }
 
 impl Tables {
-    pub fn read(
-        &mut self,
-        table: Table,
-        entry: tar::Entry<'_, impl std::io::Read>,
-        progress: &mut prodash::tree::Item,
-    ) -> Result<()> {
-        let name = table.name();
+    pub fn read(&mut self, table: Table, entry: tar::Entry<'_, impl std::io::Read>) -> Result<()> {
         match table {
-            Table::Teams => self.teams = Some(from_csv::mapping(entry, name, progress)?),
-            Table::Categories => self.categories = Some(from_csv::mapping(entry, name, progress)?),
-            Table::Versions => self.versions = Some(from_csv::vec(entry, name, progress)?),
-            Table::Keywords => self.keywords = Some(from_csv::mapping(entry, name, progress)?),
-            Table::Users => self.users = Some(from_csv::mapping(entry, name, progress)?),
-            Table::Crates => self.crates = Some(from_csv::vec(entry, name, progress)?),
-            Table::CrateOwners => self.crate_owners = Some(from_csv::vec(entry, name, progress)?),
-            Table::CratesCategories => self.crates_categories = Some(from_csv::vec(entry, name, progress)?),
-            Table::CratesKeywords => self.crates_keywords = Some(from_csv::vec(entry, name, progress)?),
+            Table::Teams => self.teams = Some(from_csv::mapping(entry)?),
+            Table::Categories => self.categories = Some(from_csv::mapping(entry)?),
+            Table::Versions => self.versions = Some(from_csv::vec(entry)?),
+            Table::Keywords => self.keywords = Some(from_csv::mapping(entry)?),
+            Table::Users => self.users = Some(from_csv::mapping(entry)?),
+            Table::Crates => self.crates = Some(from_csv::vec(entry)?),
+            Table::CrateOwners => self.crate_owners = Some(from_csv::vec(entry)?),
+            Table::CratesCategories => self.crates_categories = Some(from_csv::vec(entry)?),
+            Table::CratesKeywords => self.crates_keywords = Some(from_csv::vec(entry)?),
             Table::CrateDownloads => {
-                let rows: Vec<csv_model::CrateDownloads> = from_csv::vec(entry, name, progress)?;
+                let rows: Vec<csv_model::CrateDownloads> = from_csv::vec(entry)?;
                 self.crate_downloads = Some(rows.into_iter().map(|r| (r.crate_id, r.downloads)).collect());
             }
             Table::VersionDownloads => {
                 let dump_date = downloads::dump_date(&entry.path()?).ok_or_else(|| {
                     Error::Message("expected db dump files in a directory named after the dump's date".into())
                 })?;
-                self.version_downloads = Some(downloads::aggregate(entry, dump_date, progress)?);
+                self.version_downloads = Some(downloads::aggregate(entry, dump_date)?);
             }
         }
         Ok(())
