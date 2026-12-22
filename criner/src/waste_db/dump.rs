@@ -13,7 +13,6 @@ pub(super) fn crates_by_downloads(db_path: &Path, dump: impl Read) -> Result<Vec
     tracing::info!("ingesting the db-dump");
     db_download::extract_and_ingest(db.clone(), dump)?;
     let connection = db.open_connection()?;
-    let connection = connection.lock();
     let mut statement = new_key_value_query_old_to_new("'crates.io-crate'", &connection)?;
     let mut crates = key_value_iter::<db_dump::Crate>(&mut statement)?
         .map(|entry| entry.map(|(_name, krate)| krate))

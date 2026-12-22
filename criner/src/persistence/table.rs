@@ -1,10 +1,5 @@
 use crate::Result;
 
-/// Required as we send futures to threads. The type system can't statically prove that in fact
-/// these connections will only ever be created while already in the thread they should execute on.
-/// Also no one can prevent futures from being resumed in after having been send to a different thread.
-pub type ThreadSafeConnection = std::sync::Arc<parking_lot::Mutex<rusqlite::Connection>>;
-
 pub fn new_key_value_query_old_to_new<'conn>(
     table_name: &str,
     connection: &'conn rusqlite::Connection,
