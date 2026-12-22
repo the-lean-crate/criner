@@ -158,22 +158,15 @@ impl From<csv_model::UserKind> for db_dump::ActorKind {
 pub fn into_actors_by_id(
     users: BTreeMap<csv_model::Id, csv_model::User>,
     teams: BTreeMap<csv_model::Id, csv_model::Team>,
-    progress: prodash::tree::Item,
 ) -> BTreeMap<(db_dump::Id, db_dump::ActorKind), db_dump::Actor> {
-    progress.init(Some(users.len() + teams.len()), Some("users and teams".into()));
     let mut map = BTreeMap::new();
 
-    let mut count = 0;
     for (id, actor) in users.into_iter() {
-        count += 1;
-        progress.set(count);
         let actor: db_dump::Actor = actor.into();
         map.insert((id, actor.kind), actor);
     }
 
     for (id, actor) in teams.into_iter() {
-        count += 1;
-        progress.set(count);
         let actor: db_dump::Actor = actor.into();
         map.insert((id, actor.kind), actor);
     }
@@ -185,15 +178,11 @@ pub fn into_versions_by_crate_id(
     mut versions: Vec<csv_model::Version>,
     actors: &BTreeMap<(db_dump::Id, db_dump::ActorKind), db_dump::Actor>,
     downloads_by_version_id: &super::downloads::ByVersionId,
-    mut progress: prodash::tree::Item,
 ) -> BTreeMap<db_dump::Id, Vec<db_dump::CrateVersion>> {
-    progress.init(Some(versions.len()), Some("versions converted".into()));
     versions.sort_by_key(|v| v.id);
-    let versions_len = versions.len();
 
     let mut version_by_id = BTreeMap::new();
     for version in versions.into_iter() {
-        progress.inc();
         let crate_id = version.crate_id;
         let published_by = version.published_by;
         let version_id = version.id;
@@ -206,26 +195,11 @@ pub fn into_versions_by_crate_id(
         version.downloads_last_90_days = Some(downloads.last_90_days);
         version_by_id.insert(version_id, (crate_id, version));
     }
-    progress.done(format!(
-        "transformed {} crate versions and assigned publishing actor",
-        version_by_id.len()
-    ));
 
     let mut map = BTreeMap::new();
-    progress.init(
-        Some(version_by_id.len()),
-        Some("version-crate associations made".into()),
-    );
     for (_, (crate_id, version)) in version_by_id.into_iter() {
-        progress.inc();
         map.entry(crate_id).or_insert_with(Vec::new).push(version);
     }
-    progress.done(format!(
-        "Associated {} crate versions to {} crates",
-        versions_len,
-        map.len()
-    ));
-
     map
 }
 
@@ -240,18 +214,15 @@ pub fn into_crates(
     crate_owners: Vec<csv_model::CrateOwner>,
     mut versions_by_crate_id: BTreeMap<db_dump::Id, Vec<db_dump::CrateVersion>>,
     downloads_by_crate_id: BTreeMap<csv_model::Id, u64>,
-    mut progress: prodash::tree::Item,
 ) -> Result<Vec<db_dump::Crate>> {
     let mut crate_by_id = BTreeMap::new();
-    progress.init(Some(crates.len()), Some("crates converted".into()));
     for krate in crates.into_iter() {
-        progress.inc();
         let crate_id = krate.id;
         let mut krate: db_dump::Crate = krate.into();
         let versions: Vec<_> = std::mem::take(match versions_by_crate_id.get_mut(&crate_id) {
             Some(val) => val,
             None => {
-                progress.fail(format!("Skipped crate {} without any version", crate_id));
+                tracing::warn!("skipped crate {crate_id} without any version");
                 continue;
             }
         });
@@ -265,15 +236,8 @@ pub fn into_crates(
         crate_by_id.insert(crate_id, krate);
     }
     drop(versions_by_crate_id);
-    progress.done(format!(
-        "converted {} crates and assigned crate versions",
-        crate_by_id.len()
-    ));
 
-    progress.init(Some(crates_keywords.len()), Some("crates keywords".into()));
-    let crates_keywords_len = crates_keywords.len();
     for csv_model::CratesKeyword { keyword_id, crate_id } in crates_keywords.into_iter() {
-        progress.inc();
         match crate_by_id.get_mut(&crate_id) {
             Some(val) => val,
             None => continue,
@@ -287,12 +251,8 @@ pub fn into_crates(
                 .into(),
         )
     }
-    progress.done(format!("assigned {} keywords", crates_keywords_len));
 
-    progress.init(Some(crates_categories.len()), Some("crates categories".into()));
-    let crates_categories_len = crates_categories.len();
     for csv_model::CratesCategory { category_id, crate_id } in crates_categories.into_iter() {
-        progress.inc();
         match crate_by_id.get_mut(&crate_id) {
             Some(val) => val,
             None => continue,
@@ -306,10 +266,7 @@ pub fn into_crates(
                 .into(),
         )
     }
-    progress.done(format!("assigned {} categories", crates_categories_len));
 
-    let crate_owners_len = crate_owners.len();
-    progress.init(Some(crate_owners_len), Some("crates owners".into()));
     for csv_model::CrateOwner {
         crate_id,
         created_by,
@@ -317,13 +274,12 @@ pub fn into_crates(
         owner_kind,
     } in crate_owners.into_iter()
     {
-        progress.inc();
         if let Some(owner) = actors_by_id.get(&(owner_id, owner_kind.into())).map(ToOwned::to_owned) {
             let created_by = created_by.and_then(|id| actors_by_id.get(&(id, db_dump::ActorKind::User)).cloned());
             let krate = match crate_by_id.get_mut(&crate_id) {
                 Some(val) => val,
                 None => {
-                    progress.fail(format!("Skipped crate {} as it doesn't seem to exist", crate_id));
+                    tracing::warn!("skipped owner of crate {crate_id}, which does not exist");
                     continue;
                 }
             };
@@ -333,8 +289,6 @@ pub fn into_crates(
             krate.owners.push(owner);
         }
     }
-
-    progress.done(format!("assigned {} owners", crate_owners_len));
 
     Ok(crate_by_id.into_values().collect())
 }

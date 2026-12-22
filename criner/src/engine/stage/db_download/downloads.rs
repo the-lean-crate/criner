@@ -20,28 +20,18 @@ pub fn dump_date(entry_path: &std::path::Path) -> Option<jiff::civil::Date> {
     dir.get(..10)?.parse().ok()
 }
 
-pub fn aggregate(
-    rd: impl std::io::Read,
-    dump_date: jiff::civil::Date,
-    progress: &mut prodash::tree::Item,
-) -> crate::Result<ByVersionId> {
-    let mut decode = progress.add_child("decoding");
-    decode.init(None, Some("version_downloads".into()));
+pub fn aggregate(rd: impl std::io::Read, dump_date: jiff::civil::Date) -> crate::Result<ByVersionId> {
     let cutoff = dump_date
         .checked_sub(RECENT)
         .map_err(|err| Error::Message(format!("30 days before the dump date {dump_date}: {err}")))?;
     let mut by_version = ByVersionId::new();
-    from_csv::records(rd, &mut decode, |row: csv_model::VersionDownload| {
+    from_csv::records(rd, |row: csv_model::VersionDownload| {
         let sum = by_version.entry(row.version_id).or_default();
         sum.last_90_days += row.downloads;
         if row.date >= cutoff {
             sum.last_30_days += row.downloads;
         }
     })?;
-    decode.info(format!(
-        "Aggregated download counts for {} versions into memory",
-        by_version.len()
-    ));
     Ok(by_version)
 }
 
