@@ -1,22 +1,9 @@
 use crate::Result;
-use criner_waste_report::{CargoConfig, Report, TarHeader, TarPackage, tar_path_to_utf8_str};
+use criner_waste_report::{CargoConfig, MANIFEST, Report, TarHeader, TarPackage, tar_path_to_utf8_str};
 use std::io::{BufReader, Read, Seek};
-use std::sync::LazyLock;
-
-/// Cargo reads these two files, and the waste report needs all of them.
-const MANIFEST: &str = "Cargo.toml";
-const LOCK_FILE: &str = "Cargo.lock";
 
 /// How much of a source file is kept: enough to find what it includes.
-const MAX_STORED_FILE_BYTES: u64 = 128 * 1024;
-
-/// Where cargo finds a package's extra binaries when the manifest doesn't say.
-const STANDARD_BIN_PATH: &str = "src/bin/*.rs";
-static BIN_PATH: LazyLock<globset::GlobMatcher> = LazyLock::new(|| {
-    globset::Glob::new(STANDARD_BIN_PATH)
-        .expect("valid statically known glob")
-        .compile_matcher()
-});
+const MAX_SOURCE_BYTES: u64 = 128 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Waste {
@@ -32,19 +19,16 @@ pub(super) fn waste_of_crate_file(name: &str, version: &str, crate_file: Vec<u8>
 }
 
 /// All entries of a `.crate` and the contents of the ones the waste report needs to read:
-/// the manifest and lock file, the build script, lib and bins, and anything in `src/bin`.
+/// the manifest, the build script, lib and bins, and anything in `src/bin`.
 fn exploded_crate(mut crate_file: impl Read + Seek) -> Result<TarPackage> {
     // which files are the build script, lib and bins is only known from the manifest
-    let mut paths_to_store = vec![MANIFEST.to_string(), LOCK_FILE.into()];
+    let mut config = CargoConfig::default();
     for entry in tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(&mut crate_file))).entries()? {
         let mut entry = entry?;
         if tar_path_to_utf8_str(&entry.path_bytes()) == MANIFEST {
             let mut manifest = String::new();
             entry.read_to_string(&mut manifest)?;
-            let config = CargoConfig::from(manifest.as_str());
-            paths_to_store.push(config.actual_or_expected_build_script_path().to_owned());
-            paths_to_store.push(config.lib_path().to_owned());
-            paths_to_store.extend(config.bin_paths().into_iter().map(str::to_owned));
+            config = CargoConfig::from(manifest.as_str());
             break;
         }
     }
@@ -60,14 +44,8 @@ fn exploded_crate(mut crate_file: impl Read + Seek) -> Result<TarPackage> {
             entry_type: entry.header().entry_type().as_byte(),
         };
         let path = tar_path_to_utf8_str(&header.path);
-        if paths_to_store.iter().any(|p| p == path) || BIN_PATH.is_match(path) {
-            let limit = match path {
-                MANIFEST | LOCK_FILE => u64::MAX,
-                _ => MAX_STORED_FILE_BYTES,
-            };
-            let mut content = Vec::new();
-            entry.by_ref().take(limit).read_to_end(&mut content)?;
-            selected_entries.push((header.clone(), content));
+        if config.needs_content(path) {
+            selected_entries.push((header.clone(), content_of(&mut entry, path, header.size)?));
         }
         entries_meta_data.push(header);
     }
@@ -76,6 +54,17 @@ fn exploded_crate(mut crate_file: impl Read + Seek) -> Result<TarPackage> {
         entries_meta_data,
         entries: selected_entries,
     })
+}
+
+/// All of the manifest, of a source file as much as is needed to find what it includes.
+fn content_of(file: &mut impl Read, path: &str, size: u64) -> Result<Vec<u8>> {
+    let limit = if path == MANIFEST { u64::MAX } else { MAX_SOURCE_BYTES };
+    if size > limit {
+        tracing::warn!("{path} is {size} bytes, only its first {limit} are read");
+    }
+    let mut content = Vec::new();
+    file.take(limit).read_to_end(&mut content)?;
+    Ok(content)
 }
 
 fn waste_of(name: &str, version: &str, package: TarPackage) -> Waste {
@@ -91,7 +80,6 @@ fn waste_of(name: &str, version: &str, package: TarPackage) -> Waste {
             waste_bytes: wasted_files.iter().map(|(_, size)| size).sum(),
             wasted_files: wasted_files.len() as u64,
         },
-        _ => unreachable!("a package always yields a version report"),
     }
 }
 

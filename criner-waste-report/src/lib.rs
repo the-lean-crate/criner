@@ -2,7 +2,7 @@
 
 mod glob;
 mod include;
-pub mod result;
+mod result;
 
 /// Identifies the report logic, so stored results can be recomputed when it changes.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -11,9 +11,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 mod test;
 
 use serde_derive::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
-pub use result::{globset_from_patterns, tar_path_to_utf8_str};
+pub use result::tar_path_to_utf8_str;
 
 pub type Patterns = Vec<String>;
 
@@ -107,7 +106,27 @@ pub struct CargoConfig {
     pub bin: Option<Vec<SectionWithPath>>,
 }
 
+/// Where cargo finds a package's extra binaries when the manifest doesn't say.
+const STANDARD_BIN_PATH: &str = "src/bin/*.rs";
+
+pub const MANIFEST: &str = "Cargo.toml";
+
 impl CargoConfig {
+    /// Whether the report reads the contents of the file at `path`:
+    /// the manifest, the build script, the lib, the bins and anything in `src/bin`.
+    pub fn needs_content(&self, path: &str) -> bool {
+        static STANDARD_BINS: std::sync::LazyLock<globset::GlobMatcher> = std::sync::LazyLock::new(|| {
+            globset::Glob::new(STANDARD_BIN_PATH)
+                .expect("valid statically known glob")
+                .compile_matcher()
+        });
+        path == MANIFEST
+            || path == self.actual_or_expected_build_script_path()
+            || path == self.lib_path()
+            || self.bin_paths().contains(&path)
+            || STANDARD_BINS.is_match(path)
+    }
+
     pub fn actual_or_expected_build_script_path(&self) -> &str {
         self.build_script_path().unwrap_or("build.rs")
     }
@@ -154,79 +173,6 @@ impl PackageSection {
 
 pub type WastedFile = (String, u64);
 
-#[derive(Default, Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
-pub struct AggregateFileInfo {
-    pub total_bytes: u64,
-    pub total_files: u64,
-}
-
-impl std::ops::AddAssign for AggregateFileInfo {
-    fn add_assign(&mut self, rhs: Self) {
-        let Self {
-            total_bytes,
-            total_files,
-        } = rhs;
-        self.total_bytes += total_bytes;
-        self.total_files += total_files;
-    }
-}
-
-impl std::ops::AddAssign for VersionInfo {
-    fn add_assign(&mut self, rhs: Self) {
-        let Self {
-            all,
-            waste,
-            potential_gains,
-            waste_latest_version,
-        } = rhs;
-        self.all += all;
-        self.waste += waste;
-        self.potential_gains = add_optional_aggregate(self.potential_gains.clone(), potential_gains);
-        self.waste_latest_version =
-            add_named_optional_aggregate(self.waste_latest_version.clone(), waste_latest_version);
-    }
-}
-
-fn add_named_optional_aggregate(
-    lhs: Option<(String, AggregateFileInfo)>,
-    rhs: Option<(String, AggregateFileInfo)>,
-) -> Option<(String, AggregateFileInfo)> {
-    Some(match (lhs, rhs) {
-        (Some((lhs_name, lhs)), Some((rhs_name, _))) if lhs_name > rhs_name => (lhs_name, lhs),
-        (Some(_), Some((rhs_name, rhs))) => (rhs_name, rhs),
-        (Some(v), None) => v,
-        (None, Some(v)) => v,
-        (None, None) => return None,
-    })
-}
-
-pub fn add_optional_aggregate(
-    lhs: Option<AggregateFileInfo>,
-    rhs: Option<AggregateFileInfo>,
-) -> Option<AggregateFileInfo> {
-    Some(match (lhs, rhs) {
-        (Some(mut lhs), Some(rhs)) => {
-            lhs += rhs;
-            lhs
-        }
-        (Some(v), None) => v,
-        (None, Some(v)) => v,
-        (None, None) => return None,
-    })
-}
-
-#[derive(Default, Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
-pub struct VersionInfo {
-    pub all: AggregateFileInfo,
-    pub waste: AggregateFileInfo,
-    pub waste_latest_version: Option<(String, AggregateFileInfo)>,
-    pub potential_gains: Option<AggregateFileInfo>,
-}
-
-pub type AggregateVersionInfo = VersionInfo;
-
-pub type Dict<T> = BTreeMap<String, T>;
-
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub enum Report {
     Version {
@@ -236,19 +182,6 @@ pub enum Report {
         total_files: u64,
         wasted_files: Vec<WastedFile>,
         suggested_fix: Option<Fix>,
-    },
-    Crate {
-        crate_name: String,
-        total_size_in_bytes: u64,
-        total_files: u64,
-        info_by_version: Dict<VersionInfo>,
-        wasted_by_extension: Dict<AggregateFileInfo>,
-    },
-    CrateCollection {
-        total_size_in_bytes: u64,
-        total_files: u64,
-        info_by_crate: Dict<AggregateVersionInfo>,
-        wasted_by_extension: Dict<AggregateFileInfo>,
     },
 }
 

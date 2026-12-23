@@ -30,7 +30,6 @@ fn package(cargo_toml_extra: &str) -> TarPackage {
 fn wasted(report: &Report) -> Vec<String> {
     match report {
         Report::Version { wasted_files, .. } => wasted_files.iter().map(|(path, _)| path.clone()).collect(),
-        _ => unreachable!("a package always yields a version report"),
     }
 }
 

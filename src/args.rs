@@ -24,8 +24,8 @@ pub enum SubCommands {
         db_dump: Option<PathBuf>,
 
         /// Where to download the db-dump
-        #[clap(long, default_value = criner::crates_io::DB_DUMP_URL, conflicts_with = "db_dump")]
-        db_dump_url: criner::crates_io::Url,
+        #[clap(long, default_value = criner::waste_db::DB_DUMP_URL, conflicts_with = "db_dump")]
+        db_dump_url: criner::waste_db::Url,
 
         /// Only look at this many crates, the most downloaded first
         #[clap(long)]

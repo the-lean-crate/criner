@@ -364,7 +364,6 @@ dependencies = [
  "csv",
  "flate2",
  "futures-util",
- "globset",
  "http",
  "jiff",
  "reqwest",

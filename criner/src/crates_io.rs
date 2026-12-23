@@ -16,7 +16,7 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 /// Where crates.io publishes its db-dump.
 pub const DB_DUMP_URL: &str = "https://static.crates.io/db-dump.tar.gz";
 
-pub struct Config {
+pub(crate) struct Config {
     pub base_url: Url,
     pub connect_timeout: Duration,
     pub chunk_read_timeout: Duration,
@@ -40,7 +40,7 @@ impl Default for Config {
     }
 }
 
-pub struct Client {
+pub(crate) struct Client {
     client: ClientWithMiddleware,
     base_url: Url,
     retries: u32,

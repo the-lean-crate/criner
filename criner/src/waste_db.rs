@@ -9,7 +9,8 @@ mod store;
 mod waste;
 
 use crate::Result;
-use crate::crates_io::{Client, Config, Url};
+use crate::crates_io::{Client, Config};
+pub use crate::crates_io::{DB_DUMP_URL, Url};
 use crate::model::db_dump;
 use futures_util::{StreamExt, stream};
 use plan::{Plan, plan};
