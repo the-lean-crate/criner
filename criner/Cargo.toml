@@ -1,6 +1,6 @@
 [package]
 name = "criner"
-version = "0.5.0"
+version = "0.6.0"
 authors = ["Sebastian Thiel <sebastian.thiel@icloud.com>"]
 edition = "2024"
 description = "a platform for resumable mining of crates.io for knowledge and information"

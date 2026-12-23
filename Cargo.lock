@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "criner"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bytesize",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "criner-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "criner",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "criner-waste-report"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "globset",
  "ignore",

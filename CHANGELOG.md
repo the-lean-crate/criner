@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.6.0 — 2026-12-23
+
+### Added
+
+- [4256465](https://github.com/the-lean-crate/criner/commit/425646506f93ea285b43ed7c0ed300b08532a1fb) `criner mine` downloads the db-dump from `--db-dump-url` unless `--db-dump` gives a tarball. It no longer reads a database that was ingested earlier without one. — Thanks @20jasper!
+- [184f33c](https://github.com/the-lean-crate/criner/commit/184f33c5f2875c5b3e41a9df524002bbd7918fa4) `criner mine --time-limit-secs <N>` and `waste_db::Options::time_limit` stop measuring after that long. Crates in flight are left for the next run. — Thanks @20jasper!
+
+### Fixed
+
+- [fe49428](https://github.com/the-lean-crate/criner/commit/fe49428ce847e75e69424303013932a5f7261709) logs at `info` by default. prior, criner printed nothing without `RUST_LOG` — Thanks @20jasper!
+
+### Patch changes
+
+- Updated dependencies: criner@0.6.0
+
 ## 0.5.0 — 2026-12-21
 
 ### Added
