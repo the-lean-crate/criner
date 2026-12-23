@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.3.0 — 2026-12-23
+
+### Added
+
+- [3887754](https://github.com/the-lean-crate/criner/commit/38877548dad4533e15008947196f591b56730fba) `CargoConfig::needs_content` tells which files of a package the report reads: the manifest, build script, lib, bins and `src/bin/*.rs`. `MANIFEST` names the manifest. — Thanks @20jasper!
+
+### Removed
+
+- [3887754](https://github.com/the-lean-crate/criner/commit/38877548dad4533e15008947196f591b56730fba) Remove `Report::Crate`, `Report::CrateCollection`, `AggregateFileInfo`, `VersionInfo`, `AggregateVersionInfo`, `Dict`, `add_optional_aggregate`, the `result` module and `globset_from_patterns`. `Report::from_package` only ever returned `Report::Version`. — Thanks @20jasper!
+
+### Changed
+
+- [f50d128](https://github.com/the-lean-crate/criner/commit/f50d12826c56dff7e25c4ab849cfe662a1c1db25) `Report` is a struct, as `Report::Version` was its only variant left. — Thanks @20jasper!
+
 ## 0.2.0 — 2026-12-21
 
 ### Changed
