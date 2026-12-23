@@ -18,7 +18,7 @@ fn tar_package(file_name: &str) -> TarPackage {
 fn ripgrep_perfectly_lean_which_is_unexpected_actually() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("ripgrep-12.0.0-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 1369472,
@@ -33,7 +33,7 @@ fn ripgrep_perfectly_lean_which_is_unexpected_actually() {
 fn avr_libc_missing_build_script_even_though_it_is_there() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("avr_libc-0.1.3extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 69665780,
@@ -505,7 +505,7 @@ fn avr_libc_missing_build_script_even_though_it_is_there() {
 fn fermium_build_script() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("fermium-20.12.0-alpha2-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 73827916,
@@ -849,7 +849,7 @@ fn fermium_build_script() {
 fn grpcio_sys_lean_with_potential() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("grpcio-sys-0.5.0_extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 36550562,
@@ -1907,7 +1907,7 @@ fn grpcio_sys_lean_with_potential() {
 fn openblas_provider_even_more_info_from_build_script_and_something_to_optimize_for() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("openblas_provider-0.4.0-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 92275976,
@@ -2099,7 +2099,7 @@ fn openblas_provider_even_more_info_from_build_script_and_something_to_optimize_
 fn curl_sys_get_more_info_from_build_script() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("curl_sys-0.4.27-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 17442826,
@@ -4626,7 +4626,7 @@ fn curl_sys_get_more_info_from_build_script() {
 fn threed_ice_sys_build_script_includes() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("threed-ice-sys-0.3.0-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 67331006,
@@ -4723,7 +4723,7 @@ fn threed_ice_sys_build_script_includes() {
 fn lw_webdriver_with_big_binaries() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("lw_webdriver-0.4.1-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 17209157,
@@ -4749,7 +4749,7 @@ fn lw_webdriver_with_big_binaries() {
 fn falcon_raptor_typescript_with_false_positive_potential_waste() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("falcon_raptor-0.4.9-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 339867,
@@ -4768,7 +4768,7 @@ fn falcon_raptor_typescript_with_false_positive_potential_waste() {
 fn deno_typescript() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("deno_typescript-0.36.0-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 50090820,
@@ -4783,7 +4783,7 @@ fn deno_typescript() {
 fn cookie_factory() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("cookie_factory-0.3.1-extract_crate-0.3.1")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 73285,
@@ -4813,7 +4813,7 @@ fn cookie_factory() {
 fn gnir() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("gnir-0.14.0-alpha3-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 15205881,
@@ -5339,7 +5339,7 @@ fn gnir() {
 fn sovrin_client() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("sovrin-client.0.1.0-179-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 20283032,
@@ -5358,7 +5358,7 @@ fn sovrin_client() {
 fn mozjs() {
     assert_eq!(
         Report::from_package("a", "1", tar_package("mozjs_sys-0.67.1-extract_crate-1.0.0")),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 161224996,
@@ -5401,7 +5401,7 @@ version = "1.0.0"
     };
     assert_eq!(
         Report::from_package("a", "1", package),
-        Report::Version {
+        Report {
             crate_name: "a".into(),
             crate_version: "1".to_string(),
             total_size_in_bytes: 549,
