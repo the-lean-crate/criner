@@ -1,7 +1,7 @@
 #![allow(clippy::unneeded_field_pattern)]
 #![deny(unsafe_code)]
 
-pub mod crates_io;
+mod crates_io;
 pub mod error;
 pub use error::{Error, Result};
 

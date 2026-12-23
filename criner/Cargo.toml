@@ -38,7 +38,6 @@ reqwest-retry = "0.9.1"
 async-trait = "0.1.89"
 tokio = { version = "1.29", default-features = false, features = ["io-util", "rt-multi-thread", "time"] }
 rusqlite_migration = "2.9.0"
-globset = "0.4.18"
 criner-waste-report.workspace = true
 
 [dev-dependencies]
