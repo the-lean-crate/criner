@@ -68,18 +68,17 @@ fn content_of(file: &mut impl Read, path: &str, size: u64) -> Result<Vec<u8>> {
 }
 
 fn waste_of(name: &str, version: &str, package: TarPackage) -> Waste {
-    match Report::from_package(name, version, package) {
-        Report::Version {
-            total_size_in_bytes,
-            total_files,
-            wasted_files,
-            ..
-        } => Waste {
-            total_bytes: total_size_in_bytes,
-            total_files,
-            waste_bytes: wasted_files.iter().map(|(_, size)| size).sum(),
-            wasted_files: wasted_files.len() as u64,
-        },
+    let Report {
+        total_size_in_bytes,
+        total_files,
+        wasted_files,
+        ..
+    } = Report::from_package(name, version, package);
+    Waste {
+        total_bytes: total_size_in_bytes,
+        total_files,
+        waste_bytes: wasted_files.iter().map(|(_, size)| size).sum(),
+        wasted_files: wasted_files.len() as u64,
     }
 }
 

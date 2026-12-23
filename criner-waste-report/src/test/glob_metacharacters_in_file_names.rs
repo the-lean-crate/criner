@@ -27,27 +27,24 @@ fn package(cargo_toml_extra: &str) -> TarPackage {
     }
 }
 
-fn wasted(report: &Report) -> Vec<String> {
-    match report {
-        Report::Version { wasted_files, .. } => wasted_files.iter().map(|(path, _)| path.clone()).collect(),
-    }
+/// The paths reported as waste of a package with this manifest addition.
+fn wasted(manifest: &str) -> Vec<String> {
+    let report = Report::from_package("gpui-ce-fonts", "1.0.0", package(manifest));
+    report.wasted_files.into_iter().map(|(path, _)| path).collect()
 }
 
 #[test]
 fn a_font_with_brackets_in_its_name_that_is_include_bytes_d_is_not_waste() {
-    let report = Report::from_package("gpui-ce-fonts", "1.0.0", package(""));
-    assert_eq!(wasted(&report), vec!["fonts/other.ttf".to_string()]);
+    assert_eq!(wasted(""), vec!["fonts/other.ttf".to_string()]);
 }
 
 #[test]
 fn the_same_holds_when_the_manifest_only_excludes() {
-    let report = Report::from_package("gpui-ce-fonts", "1.0.0", package("exclude = [\"fonts/other.ttf\"]\n"));
-    assert!(!wasted(&report).contains(&FONT.to_string()));
+    assert!(!wasted("exclude = [\"fonts/other.ttf\"]\n").contains(&FONT.to_string()));
 }
 
 #[test]
 fn an_escaped_include_of_the_font_is_accepted() {
     let include = format!("include = [\"src/**\", \"{}\"]\n", globset::escape(FONT));
-    let report = Report::from_package("gpui-ce-fonts", "1.0.0", package(&include));
-    assert!(!wasted(&report).contains(&FONT.to_string()));
+    assert!(!wasted(&include).contains(&FONT.to_string()));
 }

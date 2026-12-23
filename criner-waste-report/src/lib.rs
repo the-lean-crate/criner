@@ -174,15 +174,13 @@ impl PackageSection {
 pub type WastedFile = (String, u64);
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
-pub enum Report {
-    Version {
-        crate_name: String,
-        crate_version: String,
-        total_size_in_bytes: u64,
-        total_files: u64,
-        wasted_files: Vec<WastedFile>,
-        suggested_fix: Option<Fix>,
-    },
+pub struct Report {
+    pub crate_name: String,
+    pub crate_version: String,
+    pub total_size_in_bytes: u64,
+    pub total_files: u64,
+    pub wasted_files: Vec<WastedFile>,
+    pub suggested_fix: Option<Fix>,
 }
 
 fn remove_implicit_entries(entries: &mut Vec<TarHeader>) {
@@ -225,7 +223,7 @@ impl Report {
             }
         };
         let wasted_files = Self::convert_to_wasted_files(wasted_files);
-        Report::Version {
+        Report {
             crate_name: crate_name.into(),
             crate_version: crate_version.into(),
             total_size_in_bytes,
