@@ -376,7 +376,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_derive",
- "serde_json",
  "tar",
  "thiserror",
  "tokio",

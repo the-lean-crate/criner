@@ -6,10 +6,6 @@ pub enum Error {
     Message(String),
     #[error("{version:?} is not a semantic version, not even without its prerelease and build parts: {source}")]
     Semver { version: String, source: semver::Error },
-    #[error("a crate has the keyword {0}, which the dump does not have")]
-    UnknownKeyword(u32),
-    #[error("a crate has the category {0}, which the dump does not have")]
-    UnknownCategory(u32),
     #[error("{0:?} cannot be joined to the base url")]
     Path(String),
     #[error("{}: {source}", path.display())]

@@ -6,13 +6,8 @@ use std::collections::BTreeMap;
 
 const RECENT: jiff::SignedDuration = jiff::SignedDuration::from_hours(30 * 24);
 
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Downloads {
-    pub last_30_days: u32,
-    pub last_90_days: u32,
-}
-
-pub type ByVersionId = BTreeMap<csv_model::Id, Downloads>;
+/// Downloads of each version in the 30 days before the dump. A version without a row has none.
+pub type ByVersionId = BTreeMap<csv_model::Id, u32>;
 
 /// From the dated directory the files are in, like `2026-12-10-020017/data/versions.csv`.
 pub fn dump_date(entry_path: &std::path::Path) -> Option<jiff::civil::Date> {
@@ -26,10 +21,8 @@ pub fn aggregate(rd: impl std::io::Read, dump_date: jiff::civil::Date) -> crate:
         .map_err(|err| Error::Message(format!("30 days before the dump date {dump_date}: {err}")))?;
     let mut by_version = ByVersionId::new();
     from_csv::records(rd, |row: csv_model::VersionDownload| {
-        let sum = by_version.entry(row.version_id).or_default();
-        sum.last_90_days += row.downloads;
         if row.date >= cutoff {
-            sum.last_30_days += row.downloads;
+            *by_version.entry(row.version_id).or_default() += row.downloads;
         }
     })?;
     Ok(by_version)

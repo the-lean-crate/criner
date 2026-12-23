@@ -1,41 +1,21 @@
 //! Builders shared by the tests of the sibling modules.
 
 use crate::model::db_dump;
-use std::time::SystemTime;
 
 pub(super) fn version(semver: &str, is_yanked: bool, downloads_last_30_days: Option<u32>) -> db_dump::CrateVersion {
     db_dump::CrateVersion {
         crate_size: Some(1000),
-        created_at: SystemTime::UNIX_EPOCH,
-        updated_at: SystemTime::UNIX_EPOCH,
-        downloads: 0,
-        features: Vec::new(),
-        license: String::new(),
         semver: semver.into(),
-        published_by: None,
         is_yanked,
         downloads_last_30_days,
-        downloads_last_90_days: downloads_last_30_days,
     }
 }
 
 pub(super) fn krate(name: &str, versions: Vec<db_dump::CrateVersion>) -> db_dump::Crate {
     db_dump::Crate {
         name: name.into(),
-        stored_at: SystemTime::UNIX_EPOCH,
-        created_at: SystemTime::UNIX_EPOCH,
-        updated_at: SystemTime::UNIX_EPOCH,
-        description: None,
-        documentation: None,
         downloads: 0,
-        homepage: None,
-        readme: None,
-        repository: None,
         versions,
-        keywords: Vec::new(),
-        categories: Vec::new(),
-        created_by: None,
-        owners: Vec::new(),
     }
 }
 

@@ -12,15 +12,15 @@ mod tables;
 use tables::{Dump, Table, Tables};
 
 fn store(db: Db, crates: Vec<db_dump::Crate>) -> Result<()> {
-    let now = std::time::SystemTime::now();
     let crates_len = crates.len();
     tracing::info!("storing {crates_len} crates");
     let mut connection = db.open_connection_no_async_with_busy_wait()?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // the table mirrors the dump, so crates that are gone from it are gone from here
+    transaction.execute("DELETE FROM 'crates.io-crate'", [])?;
     {
         let mut insert = new_key_value_insertion("crates.io-crate", &transaction)?;
-        for mut krate in crates.into_iter() {
-            krate.stored_at = now;
+        for krate in crates {
             let data = rmp_serde::to_vec(&krate)?;
             insert.execute(params![krate.name, data])?;
         }
@@ -58,33 +58,15 @@ fn read_dump(archive: impl std::io::Read) -> Result<Vec<db_dump::Crate>> {
     tracing::info!("saw {num_files_seen} files and a total of {}", ByteSize(num_bytes_seen));
 
     let Dump {
-        teams,
-        categories,
         versions,
-        keywords,
-        users,
         crates,
-        crate_owners,
-        crates_categories,
-        crates_keywords,
         crate_downloads,
         version_downloads,
     } = tables.complete()?;
 
-    tracing::info!("transforming actors, versions and crates");
-    let actors_by_id = convert::into_actors_by_id(users, teams);
-    let versions_by_crate_id = convert::into_versions_by_crate_id(versions, &actors_by_id, &version_downloads);
-    let crates = convert::into_crates(
-        crates,
-        keywords,
-        crates_keywords,
-        categories,
-        crates_categories,
-        actors_by_id,
-        crate_owners,
-        versions_by_crate_id,
-        crate_downloads,
-    )?;
+    tracing::info!("transforming versions and crates");
+    let versions_by_crate_id = convert::into_versions_by_crate_id(versions, &version_downloads);
+    let crates = convert::into_crates(crates, versions_by_crate_id, crate_downloads)?;
 
     Ok(crates)
 }
@@ -92,7 +74,6 @@ fn read_dump(archive: impl std::io::Read) -> Result<Vec<db_dump::Crate>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, SystemTime};
 
     macro_rules! fixtures {
         ($($table:literal),*) => {
@@ -101,19 +82,7 @@ mod tests {
     }
 
     /// `1.0.0` has download rows 1, 29 and 60 days before the dump, `2.0.0` has none.
-    const DUMP: [(&str, &str); 11] = fixtures!(
-        "keywords",
-        "categories",
-        "teams",
-        "users",
-        "crates",
-        "versions",
-        "crate_owners",
-        "crates_categories",
-        "crates_keywords",
-        "crate_downloads",
-        "version_downloads"
-    );
+    const DUMP: [(&str, &str); 4] = fixtures!("crates", "versions", "crate_downloads", "version_downloads");
 
     fn read(files: &[(&str, &str)]) -> Result<Vec<db_dump::Crate>> {
         let mut archive = tar::Builder::new(Vec::new());
@@ -137,23 +106,23 @@ mod tests {
         let [krate] = crates.as_slice() else {
             panic!("one crate expected, got {}", crates.len())
         };
-        assert_eq!(
-            krate.created_at,
-            SystemTime::UNIX_EPOCH + Duration::new(1445428094, 991_765_000)
-        );
         let downloads = |semver: &str| {
-            let v = krate.versions.iter().find(|v| v.semver == semver).unwrap();
-            (v.downloads_last_30_days, v.downloads_last_90_days)
+            krate
+                .versions
+                .iter()
+                .find(|v| v.semver == semver)
+                .unwrap()
+                .downloads_last_30_days
         };
-        assert_eq!(downloads("1.0.0"), (Some(30), Some(60)));
-        assert_eq!(downloads("2.0.0"), (Some(0), Some(0)));
+        assert_eq!(downloads("1.0.0"), Some(30));
+        assert_eq!(downloads("2.0.0"), Some(0));
         Ok(())
     }
 
     #[test]
     fn a_dump_missing_a_table_names_it() {
-        let files: Vec<_> = DUMP.into_iter().filter(|(name, _)| *name != "keywords").collect();
-        let err = read(&files).expect_err("keywords.csv is required");
-        assert_eq!(err.to_string(), "expected keywords.csv in crates-io db dump");
+        let files: Vec<_> = DUMP.into_iter().filter(|(name, _)| *name != "versions").collect();
+        let err = read(&files).expect_err("versions.csv is required");
+        assert_eq!(err.to_string(), "expected versions.csv in crates-io db dump");
     }
 }
